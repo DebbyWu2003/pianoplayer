@@ -76,5 +76,44 @@ def test_compute_local_arousal_for_piece_aligns_with_valid_label_filter(tmp_path
     assert arousal.shape == (3,)  # 第三個音（指法 99）被濾掉，只剩 3 個有效音
 
 
+def test_first_note_tempo_signal_is_neutral_not_artificially_maxed():
+    # 三個音，onset 間隔皆為 1.0 秒（不快），velocity/音高皆不變——除了「是不是
+    # 第一個音」以外，第二、三個音跟第一個音的處境完全一樣。修法前的 bug：第一個
+    # 音的 IOI 用 prepend 造出 0，被夾到極端高速，tempo_signal 被錯誤地拉到 +1
+    # （不管實際速度多慢）。
+    df = _mk_df(
+        onset_time=[0.0, 1.0, 2.0],
+        offset_time=[0.9, 1.9, 2.9],
+        onset_vel=[60, 60, 60],
+        temp_midi=[60, 60, 60],
+    )
+    arousal = compute_local_arousal(df)
+    assert abs(arousal[0] - arousal[1]) < 0.1
+
+
+def test_compute_local_arousal_for_piece_computes_ioi_before_filtering(tmp_path):
+    # C4(t=0) -> D4(t=0.1，指法無效 99，會被濾掉) -> E4(t=2.0)
+    pig_text = (
+        "0\t0.0\t0.4\tC4\t60\t60\t0\t1\n"
+        "1\t0.1\t0.4\tD4\t60\t60\t0\t99\n"
+        "2\t2.0\t2.4\tE4\t60\t60\t0\t2\n"
+    )
+    pig_path = tmp_path / "998-1_fingering.txt"
+    pig_path.write_text(pig_text, encoding="utf-8")
+
+    arousal = compute_local_arousal_for_piece(str(pig_path), hand_channel=0)
+
+    # 正確做法：IOI/音程要用「濾掉無效指法之前」的完整序列計算，濾掉的動作
+    # 只發生在最後一步（取出對應位置的值）。
+    full_df = _mk_df(
+        onset_time=[0.0, 0.1, 2.0],
+        offset_time=[0.4, 0.4, 2.4],
+        onset_vel=[60, 60, 60],
+        temp_midi=[60, 62, 64],
+    )
+    expected_full = compute_local_arousal(full_df)
+    assert np.allclose(arousal, expected_full[[0, 2]])
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

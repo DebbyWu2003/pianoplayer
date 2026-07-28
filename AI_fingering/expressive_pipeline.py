@@ -52,6 +52,10 @@ def compute_local_arousal(df_hand: pd.DataFrame) -> np.ndarray:
     ioi = np.maximum(ioi, MIN_IOI_SECONDS)
     local_bpm = 60.0 / ioi
     tempo_signal = np.array([_tempo_to_arousal(bpm) for bpm in local_bpm])
+    # 第一個音沒有前一個音可比較實際 IOI，prepend 造成的 0 會被夾成極端高速的假訊號。
+    # 改用第二個音的tempo訊號，因為第一個音是樂曲開始，應該用樂曲後續的速度。
+    if len(tempo_signal) > 1:
+        tempo_signal[0] = tempo_signal[1]
 
     dynamics_level = np.array([_velocity_to_dynamics_level(v) for v in velocities])
     dynamics_signal = np.array([_dynamics_to_signal(level) for level in dynamics_level])
@@ -89,9 +93,14 @@ def compute_local_arousal_for_piece(file_path: str, hand_channel: int) -> np.nda
         return np.empty(0, dtype=np.float64)
 
     df_hand = _annotate_chords(df_hand)
+    # 先在「濾掉無效指法之前」的完整序列上算 arousal（IOI/音程要看真實相鄰音，
+    # 濾掉音符會讓後面的音誤跟更遠的音比較，見 pig_pipeline.build_note_features
+    # 的做法：一律先算完特徵，濾掉的動作放在最後只套用在結果陣列上）。
+    arousal = compute_local_arousal(df_hand)
+
     labels = df_hand["finger_number"].abs().to_numpy() - 1
     valid_mask = (labels >= 0) & (labels <= 4)
     if not valid_mask.all():
-        df_hand = df_hand.loc[valid_mask].reset_index(drop=True)
+        arousal = arousal[valid_mask]
 
-    return compute_local_arousal(df_hand)
+    return arousal
