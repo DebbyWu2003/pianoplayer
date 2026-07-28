@@ -14,12 +14,24 @@ MusicXML」設計的；PIG 指法資料集只有逐音的 onset/offset/velocity/
 
 from __future__ import annotations
 
+from typing import Literal
+
 import numpy as np
 import pandas as pd
 
 from expression_analysis import _dynamics_to_signal, _tempo_to_arousal
 from midi_expression_features import _STACCATO_GATE_RATIO, _velocity_to_dynamics_level
-from pig_pipeline import _annotate_chords, parse_pig_txt
+from pig_pipeline import (
+    NEG_INF,
+    HybridDecodeConfig,
+    NoteEvent,
+    RuleSeverity,
+    _annotate_chords,
+    direction_bucket,
+    hand_size_factor,
+    parse_pig_txt,
+    transition_rule_severity,
+)
 
 # 逐音局部 arousal 的四個成分權重，比例沿用 expression_analysis.py 的
 # W_TEMPO_AROUSAL/W_DYNAMICS_AROUSAL/W_INTERVAL_AROUSAL/W_STACCATO_AROUSAL
@@ -104,3 +116,72 @@ def compute_local_arousal_for_piece(file_path: str, hand_channel: int) -> np.nda
         arousal = arousal[valid_mask]
 
     return arousal
+
+
+def viterbi_hybrid_decode_expressive(
+    emission_probs: np.ndarray,
+    events: list[NoteEvent],
+    local_arousal: np.ndarray,
+    *,
+    hand_side: Literal["right", "left"],
+    decode_config: HybridDecodeConfig,
+    arousal_sensitivity: float = 0.0,
+    transition_log_prior: np.ndarray | None = None,
+) -> np.ndarray:
+    """跟 pig_pipeline.viterbi_hybrid_decode 相同的 Viterbi 解碼，差異只在：
+    SOFT 規則的懲罰強度會依每個音的局部 arousal 動態縮放
+    （scale = clip(1 - arousal_sensitivity * local_arousal[t], 0, 1)）。
+    HARD 規則永遠完全禁止，不受 arousal 影響。arousal_sensitivity=0 時的行為
+    與呼叫 pig_pipeline.viterbi_hybrid_decode(..., decode_config=decode_config,
+    transition_log_prior=transition_log_prior) 完全相同。
+    """
+    if len(events) == 0:
+        return np.empty((0,), dtype=np.int64)
+    if len(events) == 1:
+        return np.array([int(np.argmax(emission_probs[0]))], dtype=np.int64)
+    if len(local_arousal) != len(events):
+        raise ValueError(
+            f"local_arousal 長度（{len(local_arousal)}）必須跟 events 長度（{len(events)}）一致"
+        )
+
+    hf = hand_size_factor(decode_config.hand_size)
+    log_emit = np.log(np.clip(emission_probs, 1e-9, 1.0))
+    n_states = 5
+    use_prior = transition_log_prior is not None and decode_config.transition_weight != 0.0
+
+    dp = log_emit[0].copy()
+    back = np.zeros((len(events), n_states), dtype=np.int64)
+
+    for t in range(1, len(events)):
+        new_dp = np.full(n_states, NEG_INF, dtype=np.float64)
+        na = events[t - 1]
+        nb = events[t]
+        bucket = direction_bucket(na, nb) if use_prior else 0
+        arousal_scale = float(np.clip(1.0 - arousal_sensitivity * local_arousal[t], 0.0, 1.0))
+
+        for fb in range(n_states):
+            best_score = NEG_INF
+            best_fa = 0
+            for fa in range(n_states):
+                severity = transition_rule_severity(fa + 1, fb + 1, na, nb, hf, hand_side)
+                penalty = decode_config.resolve_penalty(severity)
+                if severity == RuleSeverity.SOFT and penalty > NEG_INF / 2:
+                    penalty = penalty * arousal_scale
+                if penalty <= NEG_INF / 2:
+                    score = NEG_INF
+                else:
+                    score = dp[fa] + penalty + log_emit[t, fb]
+                    if use_prior:
+                        score += decode_config.transition_weight * transition_log_prior[bucket, fa, fb]
+                if score > best_score:
+                    best_score = score
+                    best_fa = fa
+            new_dp[fb] = best_score
+            back[t, fb] = best_fa
+        dp = new_dp
+
+    path = np.zeros(len(events), dtype=np.int64)
+    path[-1] = int(np.argmax(dp))
+    for t in range(len(events) - 1, 0, -1):
+        path[t - 1] = back[t, path[t]]
+    return path

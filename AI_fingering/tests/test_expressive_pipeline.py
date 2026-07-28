@@ -10,6 +10,9 @@ import pandas as pd
 import pytest
 
 from expressive_pipeline import compute_local_arousal, compute_local_arousal_for_piece
+from pig_pipeline import HybridDecodeConfig, NoteEvent, viterbi_hybrid_decode
+
+from expressive_pipeline import viterbi_hybrid_decode_expressive
 
 
 def _mk_df(onset_time, offset_time, onset_vel, temp_midi):
@@ -113,6 +116,71 @@ def test_compute_local_arousal_for_piece_computes_ioi_before_filtering(tmp_path)
     )
     expected_full = compute_local_arousal(full_df)
     assert np.allclose(arousal, expected_full[[0, 2]])
+
+
+def _mk_event(midi, onset, key_x, is_chord=False, chord_id=-1, chord_nr=0, n_in_chord=1):
+    return NoteEvent(
+        midi=midi,
+        onset=onset,
+        duration=0.3,
+        is_black=False,
+        key_x=key_x,
+        is_chord=is_chord,
+        chord_id=chord_id,
+        chord_nr=chord_nr,
+        n_in_chord=n_in_chord,
+    )
+
+
+def test_expressive_decode_matches_baseline_when_sensitivity_zero():
+    rng = np.random.default_rng(0)
+    events = [_mk_event(60 + i, onset=float(i), key_x=float(i) * 2.0) for i in range(6)]
+    probs = rng.dirichlet(np.ones(5), size=len(events))
+    config = HybridDecodeConfig(hand_size="M", soft_log_penalty=-2.5, transition_weight=0.0)
+    local_arousal = rng.uniform(-1, 1, size=len(events))
+
+    baseline = viterbi_hybrid_decode(probs, events, hand_side="right", decode_config=config)
+    expressive = viterbi_hybrid_decode_expressive(
+        probs,
+        events,
+        local_arousal,
+        hand_side="right",
+        decode_config=config,
+        arousal_sensitivity=0.0,
+    )
+    assert np.array_equal(baseline, expressive)
+
+
+def test_expressive_decode_still_blocks_hard_violation_regardless_of_arousal():
+    # 同一和弦兩音用同一指是 HARD 違規，理應永遠被禁止，不管 arousal 多極端。
+    events = [
+        _mk_event(60, onset=0.0, key_x=0.0, is_chord=True, chord_id=0, chord_nr=0, n_in_chord=2),
+        _mk_event(64, onset=0.0, key_x=5.0, is_chord=True, chord_id=0, chord_nr=1, n_in_chord=2),
+    ]
+    # emission 機率刻意讓「兩音都用食指」看起來最誘人（index 1 = finger 2）。
+    probs = np.array([[0.05, 0.8, 0.05, 0.05, 0.05], [0.05, 0.8, 0.05, 0.05, 0.05]])
+    config = HybridDecodeConfig(hand_size="M", soft_log_penalty=-2.5, transition_weight=0.0)
+    local_arousal = np.array([1.0, 1.0])
+
+    result = viterbi_hybrid_decode_expressive(
+        probs,
+        events,
+        local_arousal,
+        hand_side="right",
+        decode_config=config,
+        arousal_sensitivity=10.0,
+    )
+    assert result[0] != result[1]
+
+
+def test_expressive_decode_length_mismatch_raises():
+    events = [_mk_event(60, onset=0.0, key_x=0.0), _mk_event(62, onset=1.0, key_x=2.0)]
+    probs = np.full((2, 5), 0.2)
+    config = HybridDecodeConfig(hand_size="M")
+    with pytest.raises(ValueError):
+        viterbi_hybrid_decode_expressive(
+            probs, events, np.array([0.0]), hand_side="right", decode_config=config,
+        )
 
 
 if __name__ == "__main__":
