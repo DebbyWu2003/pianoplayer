@@ -47,7 +47,7 @@ HAND_MAP = {
     "RH": {"channel": 0, "side": "right"},
     "LH": {"channel": 1, "side": "left"},
 }
-AROUSAL_SENSITIVITIES = (0.5, 1.0, 1.5, 2.0, 3.0, 4.0)
+AROUSAL_SENSITIVITIES = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0)
 
 
 def _load_files() -> tuple[list[str], dict[str, list[str]]]:
