@@ -199,22 +199,10 @@ class Hand:
             na = notes[i - 1]
             nb = notes[i]
             fb = fingering[i]
-            finger_pos = finger_positions[fb]
-            if finger_pos is None:
+            step = self._transition_cost(na, nb, fb, finger_positions)
+            if step is None:
                 continue
-
-            dx = abs(nb.x - finger_pos)
-            dt = abs(nb.time - na.time) + 0.1
-            v = dx / dt
-
-            weight = self.weights[fb] or 1.0
-            if nb.isBlack:
-                bfactor = self.bfactor[fb] or 1.0
-                v /= weight * bfactor
-            else:
-                v /= weight
-
-            vmean += v
+            vmean += step
             self.set_fingers_positions(
                 fingering,
                 notes,
@@ -224,6 +212,30 @@ class Hand:
             )
 
         return vmean / (self.depth - 1)
+
+    def _transition_cost(
+        self,
+        na: INote,
+        nb: INote,
+        fb: int,
+        finger_positions: list[float | None],
+    ) -> float | None:
+        """Weighted motion cost for moving onto ``nb`` with finger ``fb``; ``None`` if undefined."""
+        finger_pos = finger_positions[fb]
+        if finger_pos is None:
+            return None
+
+        dx = abs(nb.x - finger_pos)
+        dt = abs(nb.time - na.time) + 0.1
+        v = dx / dt
+
+        weight = self.weights[fb] or 1.0
+        if nb.isBlack:
+            bfactor = self.bfactor[fb] or 1.0
+            v /= weight * bfactor
+        else:
+            v /= weight
+        return v
 
     def skip(self, fa: int, fb: int, na: INote, nb: INote, hf: float, lr: str, level: int) -> bool:
         """Return True when a local finger transition is considered invalid/unlikely."""
@@ -274,53 +286,150 @@ class Hand:
 
         return False
 
-    def optimize_seq(self, nseq: Sequence[INote], istart: int) -> tuple[list[int], float]:
-        """Search the best fingering for a 9-note window under local constraints."""
+    def _resolve_window_depth(self, nseq: Sequence[INote]) -> int:
+        """Look-ahead length for this window (3..9), capped by real notes still available."""
+        wlen = len(nseq)
+        if wlen <= 0:
+            return 0
+        if wlen == 1:
+            return 1
+
         if self.autodepth:
             if nseq[0].isChord:
-                self.depth = max(3, nseq[0].NinChord - nseq[0].chordnr + 1)
+                depth = max(3, nseq[0].NinChord - nseq[0].chordnr + 1)
             else:
                 tn0 = nseq[0].time
-                for i in (4, 5, 6, 7, 8, 9):
-                    self.depth = i
+                depth = wlen
+                for i in range(4, min(wlen, 9) + 1):
+                    depth = i
                     if nseq[i - 1].time - tn0 > 3.5:
                         break
+        else:
+            depth = self.depth
 
-        depth = self.depth
+        return max(2, min(depth, wlen, 9))
+
+    def _edge_transition_cost(
+        self,
+        fa: int,
+        fb: int,
+        na: INote,
+        nb: INote,
+        fp_base: list[float | None],
+    ) -> float | None:
+        """Cost of assigning ``fb`` on ``nb`` after ``fa`` on ``na`` (one transition)."""
+        if self.skip(fa, fb, na, nb, self.hf, self.LR, 0):
+            return None
+        fp_work = list(fp_base)
+        self.set_fingers_positions([fa], [na], 0, finger_positions=fp_work, force_relaxed=False)
+        return self._transition_cost(na, nb, fb, fp_work)
+
+    def optimize_seq(self, nseq: Sequence[INote], istart: int) -> tuple[list[int], float]:
+        """Search the best fingering for a look-ahead window under local constraints."""
+        depth = self._resolve_window_depth(nseq)
+        self.depth = depth
+        if depth <= 0:
+            return [0] * 9, 1.0e10
+
+        if self.preserve_posture_memory:
+            return self._optimize_seq_dfs(nseq, istart, depth)
+        return self._optimize_seq_viterbi(nseq, istart, depth)
+
+    def _optimize_seq_viterbi(
+        self,
+        nseq: Sequence[INote],
+        istart: int,
+        depth: int,
+    ) -> tuple[list[int], float]:
+        """Viterbi DP: O(depth * 25) when posture memory is off (Markov on finger)."""
+        denom = max(1, depth - 1)
+        u_start = list(self.fingers) if istart == 0 else [istart]
+        base_fp = list(self.finger_positions)
+
+        inf = 1.0e15
+        prev: dict[int, float] = {f: 0.0 for f in u_start}
+        back: list[dict[int, int]] = [{} for _ in range(depth)]
+        for f in u_start:
+            back[0][f] = 0
+
+        for t in range(1, depth):
+            curr: dict[int, float] = {}
+            for fb in self.fingers:
+                best_cost = inf
+                best_fa = 0
+                for fa, pc in prev.items():
+                    step = self._edge_transition_cost(fa, fb, nseq[t - 1], nseq[t], base_fp)
+                    if step is None:
+                        continue
+                    total = pc + step
+                    if total < best_cost:
+                        best_cost = total
+                        best_fa = fa
+                if best_cost < inf:
+                    curr[fb] = best_cost
+                    back[t][fb] = best_fa
+            if not curr:
+                return [0] * 9, 1.0e10
+            prev = curr
+
+        end_finger = min(prev, key=prev.get)
+        minvel = prev[end_finger] / denom
+
+        path = [0] * depth
+        path[-1] = end_finger
+        for t in range(depth - 1, 0, -1):
+            path[t - 1] = back[t][path[t]]
+        if depth > 1 and path[0] not in u_start:
+            path[0] = u_start[0]
+
+        best_fingering = path + [0] * (9 - depth)
+        return best_fingering, minvel
+
+    def _optimize_seq_dfs(
+        self,
+        nseq: Sequence[INote],
+        istart: int,
+        depth: int,
+    ) -> tuple[list[int], float]:
+        """Depth-first search (used when posture memory couples steps)."""
+        denom = max(1, depth - 1)
 
         u_start = list(self.fingers) if istart == 0 else [istart]
         best_fingering = [0 for _ in range(9)]
         minvel = 1.0e10
+        cost_bound = minvel * denom
 
         candidate = [0 for _ in range(9)]
+        base_fp = list(self.finger_positions)
+        fp_work = list(base_fp)
 
-        def backtrack(level: int) -> None:
-            nonlocal best_fingering, minvel
-            # Depth-first search over finger assignments for the current look-ahead window.
-            #
-            # - `level` is the note index currently being assigned a finger.
-            # - `candidate` stores the in-progress sequence of chosen fingers.
-            # - At `level == depth` we have a full candidate for the active window size,
-            #   so we evaluate its motion cost (`ave_velocity`) and keep it if better.
-            # - For intermediate levels, we enumerate possible fingers:
-            #     * first note: constrained by `u_start` (either the previous carry-over
-            #       finger, or all fingers when no carry-over exists),
-            #     * subsequent notes: all fingers 1..5.
-            # - Before recursing, we apply `skip(...)` as a local feasibility/pruning rule
-            #   between the previous and current note/finger pair. This avoids exploring
-            #   branches that are physically implausible or explicitly disallowed.
-            # - The recursion mutates `candidate[level]`, then descends to `level + 1`.
-            #   Backtracking is implicit: the next loop iteration overwrites that slot.
+        def backtrack(level: int, partial_sum: float) -> None:
+            nonlocal best_fingering, minvel, cost_bound
             if level == depth:
-                velocity = self.ave_velocity(candidate, nseq)
+                velocity = partial_sum / denom
                 if velocity < minvel:
                     best_fingering = list(candidate)
                     minvel = velocity
+                    cost_bound = minvel * denom
                 return
 
-            choices = u_start if level == 0 else self.fingers
-            for finger in choices:
-                if level > 0 and self.skip(
+            if level == 0:
+                for finger in u_start:
+                    candidate[0] = finger
+                    fp_work[:] = base_fp
+                    self.set_fingers_positions(
+                        candidate,
+                        nseq,
+                        0,
+                        finger_positions=fp_work,
+                        force_relaxed=False,
+                    )
+                    backtrack(1, partial_sum)
+                return
+
+            fp_snapshot = fp_work.copy()
+            for finger in self.fingers:
+                if self.skip(
                     candidate[level - 1],
                     finger,
                     nseq[level - 1],
@@ -331,10 +440,36 @@ class Hand:
                 ):
                     continue
                 candidate[level] = finger
-                backtrack(level + 1)
+                fp_work[:] = fp_snapshot
 
-        backtrack(0)
+                step = self._transition_cost(nseq[level - 1], nseq[level], finger, fp_work)
+                if step is None:
+                    backtrack(level + 1, partial_sum)
+                    continue
+
+                new_sum = partial_sum + step
+                if new_sum >= cost_bound:
+                    continue
+
+                self.set_fingers_positions(
+                    candidate,
+                    nseq,
+                    level,
+                    finger_positions=fp_work,
+                    force_relaxed=False,
+                )
+                backtrack(level + 1, new_sum)
+
+        backtrack(0, 0.0)
         return best_fingering, minvel
+
+    def _fill_lookahead_window(self, i: int) -> list[INote]:
+        """Return up to nine real ``INote`` refs from ``i`` (no tail duplicate padding)."""
+        seq = self.noteseq
+        n = len(seq)
+        if i >= n:
+            return []
+        return seq[i : min(i + 9, n)]
 
     def generate(
         self,
@@ -394,16 +529,8 @@ class Hand:
                         break
                 processed_count += 1
 
-                if i > n_total - 11:
-                    # Near the tail, disable autodepth but keep manual depth if explicitly set.
-                    if self.autodepth:
-                        self.autodepth = False
-                        self.depth = 9
-
-                # Build a fixed-size look-ahead window (tail padded with last note).
-                ninenotes = list(self.noteseq[i : i + 9])
-                if ninenotes and len(ninenotes) < 9:
-                    ninenotes.extend([ninenotes[-1]] * (9 - len(ninenotes)))
+                # Shorter real windows near the tail (no duplicate-note padding).
+                ninenotes = self._fill_lookahead_window(i)
                 if not ninenotes:
                     break
 

@@ -249,6 +249,33 @@ def test_memory_mode_enforces_max_thumb_pinky_span() -> None:
     assert (hand.finger_positions[5] - hand.finger_positions[1]) <= hand.max_span_cm + 1e-9
 
 
+def test_viterbi_matches_dfs_without_posture_memory() -> None:
+    score = parse_musicxml("scores/test_scales.xml")
+    noteseq = reader(score, beam=0)[:40]
+    hand = Hand(side="right", noteseq=noteseq, size="M")
+    hand.verbose = False
+    hand.preserve_posture_memory = False
+    hand.autodepth = True
+
+    for i in range(0, min(20, len(noteseq))):
+        window = noteseq[i : min(i + 9, len(noteseq))]
+        depth = hand._resolve_window_depth(window)
+        for istart in (0, 2, 4):
+            dfs_out, dfs_vel = hand._optimize_seq_dfs(window, istart, depth)
+            vit_out, vit_vel = hand._optimize_seq_viterbi(window, istart, depth)
+            assert dfs_out[:depth] == vit_out[:depth]
+            assert abs(dfs_vel - vit_vel) < 1e-9
+
+
+def test_lookahead_window_no_tail_padding() -> None:
+    notes = [_mk_note(i, measure=1) for i in range(7)]
+    hand = Hand(side="right", noteseq=notes, size="M")
+    window = hand._fill_lookahead_window(5)
+    assert len(window) == 2
+    assert window[0] is notes[5]
+    assert window[1] is notes[6]
+
+
 def test_progress_callback_is_normalized_to_processed_window() -> None:
     notes = [_mk_note(i, measure=(1 if i < 4 else 2)) for i in range(8)]
     hand = Hand(side="right", noteseq=notes, size="M")
