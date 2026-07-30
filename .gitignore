@@ -7,3 +7,7 @@ dist/
 pianoplayer.egg-info/
 store/
 scores/.mscbackup/
+
+.venv/
+.claude/
+skills-lock.json
