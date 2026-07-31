@@ -4,3 +4,4 @@ checkpoints_*/
 outputs_*/
 pp_aux_cache/
 vgmidi_data/
+training_logs/

@@ -143,7 +143,7 @@ def analyze_results(y_true, y_pred, hand_name):
 # ==========================================
 # 3. 主程序執行
 # ==========================================
-folder_path = r"C:\Users\debby\OneDrive\桌面\piano_0129\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
 checkpoint_dir = "checkpoints_optimized"
 os.makedirs(checkpoint_dir, exist_ok=True)
 

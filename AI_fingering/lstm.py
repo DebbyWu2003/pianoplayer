@@ -1,6 +1,7 @@
 import os
 import glob
 import re
+import sys
 import numpy as np
 import pandas as pd
 import tensorflow as tf
@@ -10,6 +11,12 @@ from sklearn.metrics import confusion_matrix
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense, Input
 from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint
+
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 
 # ==========================================
 # 1. 工具函式
