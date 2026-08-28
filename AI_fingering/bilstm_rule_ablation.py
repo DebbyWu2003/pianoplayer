@@ -57,7 +57,11 @@ except Exception:
 # ==========================================
 # 設定：train/val 切分需與 bilstm_new.py / bilstm_ifr_hybrid.py 完全一致
 # ==========================================
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 source_checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_hybrid")
 output_dir = os.path.join(os.getcwd(), "outputs_bilstm_rule_ablation")
 checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_rule_ablation")

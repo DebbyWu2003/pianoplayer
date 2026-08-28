@@ -49,7 +49,11 @@ except Exception:
 # ==========================================
 # 設定（除 checkpoint/output 目錄外，其餘與 bilstm_new.py 逐項相同）
 # ==========================================
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_ifr_clean")
 output_dir = os.path.join(os.getcwd(), "outputs_bilstm_ifr_clean")
 os.makedirs(checkpoint_dir, exist_ok=True)

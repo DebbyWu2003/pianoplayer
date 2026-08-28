@@ -53,7 +53,11 @@ from pig_pipeline import (
 CHECKPOINT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkpoints_bilstm_hybrid_only")
 # 必須和 bilstm_hybrid_only.py 訓練時用的常數一致，否則重建的 train/val 切分會跟
 # 訓練當下不同，重新搜尋出來的解碼參數也就不對應這個模型。
-DATASET_FOLDER = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+DATASET_FOLDER = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 TRAIN_IDS = set(range(31, 151))
 HAND_SIZE = "M"
 VAL_RATIO = 0.15

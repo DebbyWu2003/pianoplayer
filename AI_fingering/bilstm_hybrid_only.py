@@ -36,7 +36,11 @@ except Exception:
 # 切換，而是固定採用 hybrid 解碼。用意是產出一個保證沒有 HARD 違規（生理上不可能
 # 的指法，如和弦內兩音同指）的可部署模型，而不是以貼近單一標註者的 GM 為優先。
 # soft_log_penalty / transition_weight 仍在驗證集上搜尋最佳組合，只是搜完必用。
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_hybrid_only")
 output_dir = os.path.join(os.getcwd(), "outputs_bilstm_hybrid_only")
 os.makedirs(checkpoint_dir, exist_ok=True)

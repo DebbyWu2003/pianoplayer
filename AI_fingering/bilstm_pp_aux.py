@@ -56,7 +56,11 @@ except Exception:
 # ==========================================
 # 設定
 # ==========================================
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_pp_aux")
 output_dir = os.path.join(os.getcwd(), "outputs_bilstm_pp_aux")
 os.makedirs(checkpoint_dir, exist_ok=True)

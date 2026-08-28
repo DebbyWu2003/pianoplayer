@@ -56,7 +56,10 @@ try:
 except Exception:
     pass
 
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(_REPO_ROOT, "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 HAND_SIZE = "M"
 
 test_ids_map = {

@@ -48,7 +48,11 @@ try:
 except Exception:
     pass
 
-folder_path = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+folder_path = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(_AI_FINGERING_DIR),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 checkpoint_dir = os.path.join(_AI_FINGERING_DIR, "checkpoints_bilstm_hybrid")
 output_dir = os.path.join(_AI_FINGERING_DIR, "outputs_multi_annotator")
 

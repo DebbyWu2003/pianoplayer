@@ -33,7 +33,11 @@ CHECKPOINT_DIR = os.path.join(os.getcwd(), "checkpoints_bilstm_hybrid_only")
 OUTPUT_DIR = os.path.join(os.getcwd(), "outputs_bilstm_expressive")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-FOLDER_PATH = r"C:\pianoplayer\PianoFingeringDataset_v1.2\PianoFingeringDataset_v1.2\FingeringFiles"
+FOLDER_PATH = os.environ.get(
+    "PIANO_FINGERING_DATASET_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
+)
 VAL_RATIO = 0.15
 VAL_SEED = 42
 
