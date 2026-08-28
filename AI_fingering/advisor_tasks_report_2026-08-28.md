@@ -353,6 +353,52 @@ epochs 200、AdamW、模型縮小到 d=96/2 層。以下是第二版數字。）
    PIG 這個資料規模下，**沒有**。Transformer 的優勢要在「有大量資料」或
    「有預訓練表徵」時才展現（見任務 5 建議 3）。
 
+## 4.4 為什麼「只是換一個模型」卻會訓練不起來？
+
+程式上這確實只是把 `layers.Bidirectional(LSTM(...))` 換成 `TransformerBlock(...)`
+（`transformer_variants.py::build_model`），train/val/test 切分、10 維特徵、
+`PieceBatchGenerator`、loss、class weight 全部沒動。但**兩種架構內建的假設
+（inductive bias）完全不同**，而在 PIG 這種小資料上，這個差異是決定性的。
+
+### 1. BiLSTM 天生就「懂」指法問題的結構，Transformer 不懂
+
+指法決策的核心是**相鄰音之間的關係**（上一個音用幾指、差幾度、要不要跨指／穿指），
+是強烈的局部、順序性問題。
+
+- **BiLSTM**：遞迴結構本身就假設「序列有順序、相鄰的東西相關、位置 t 的資訊要
+  一步步傳到 t+1」。這個假設是架構送的，不用學，所以它拿到特徵後幾乎馬上能擬合
+  「上一步→這一步」的轉移規律。
+- **Transformer**：self-attention 是**集合運算**，預設「任兩個音的關係都一樣、
+  沒有順序、沒有距離概念」。它要能做指法，必須**從資料裡自己學出來**：位置嵌入
+  （`LearnedPositionalEncoding`）要如何編碼「第幾個音」、attention 要學會主要看
+  鄰近幾個音而非平均看全曲、近鄰比遠處重要。這些 BiLSTM 免費得到的東西，
+  Transformer 都要用樣本去換。
+
+### 2. 資料量遠不夠讓它「自己學出」這些先驗
+
+訓練集只有 120 首曲、單手約數千至一萬多個音符。Transformer 要靠資料學出上述
+局部性／順序性結構，一般需要幾十萬～上百萬 token，或先在大語料上預訓練——
+這裡少了一到兩個數量級。證據就是 §4.3 的 `T1_transformer` **訓練集** weighted
+accuracy 只到 ~0.53（BiLSTM ~0.7+）：連訓練資料都擬合不了 → 是**欠擬合**，
+不是過擬合。模型容量其實夠（參數比 BiLSTM 還多），但沒有足夠訊號把 attention
+引導到正確的 pattern 上，於是卡在平庸解。
+
+### 3. 這不是訓練配方沒調好
+
+第一版用 BiLSTM 的 callback，Transformer 收斂慢、LR 在第 10 個 epoch 就被
+`ReduceLROnPlateau` 砍到 6e-5 凍住；第二版特地改成監控 `val_weighted_accuracy`、
+patience 30、epochs 200、換 AdamW、把模型縮小到 d=96/2 層（小模型在小資料上更好
+訓）。調完仍是 ~0.53。旁證也一致：同一個 Transformer 改成**窗口式**（只看中心音
+附近 15 個音）反而能到 65.75% ≈ BiLSTM，因為窗口式把「找局部關係」直接餵給它、
+不用自己學；`T4_bilstm_attn` 能正常訓練（訓練集 wacc ~0.80），是因為 BiLSTM 那層
+已經把順序先驗補上了。
+
+### 一句話
+
+「換模型」換掉的不只是一堆權重，而是**架構免費提供的假設**。BiLSTM 把「順序、
+鄰近性」當公理；Transformer 把這些當成要學的東西。PIG 的資料量不足以付這個學費，
+所以它連訓練集都學不起來。
+
 ---
 
 # 任務 5：其他適合的模型
