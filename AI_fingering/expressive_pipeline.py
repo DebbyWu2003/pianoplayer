@@ -8,7 +8,7 @@
 MusicXML」設計的；PIG 指法資料集只有逐音的 onset/offset/velocity/音高，沒有小節、
 調性、速度標記。本模組把 arousal 公式（VGMIDI 驗證過方向性的部分）改成逐音局部
 估計，且刻意排除 valence（VGMIDI 驗證證明「大調=正向」假設不成立，即使已知調性
-仍無相關，見 expressive_decode_report.md）與 density（PIG 無小節結構，逐小節密度
+仍無相關，見 docs/expressive_decode_report.md）與 density（PIG 無小節結構，逐小節密度
 在此不適用）。
 """
 
