@@ -65,6 +65,7 @@ PIG（Piano Fingering Dataset）上的自動指法研究程式碼與實驗報告
 | `bilstm_ifr_hybrid.py` | hybrid 解碼規則換成 IFR |
 | `bilstm_combine_v2.py` | IFR×PianoPlayer 細緻結合 5 arm + 消融第 4 項 |
 | `handsize_quick.py` | 手掌大小 S/M/L/XL 掃描 |
+| `pitch_difference.py` | pitch-difference 輸入表示法 + 方向相依可學習轉移層的重現實驗（見 `docs/pitch_difference_model_analysis_2026-09-10.md` §5.4.5） |
 
 ### 推論
 

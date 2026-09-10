@@ -559,6 +559,10 @@ HMM 的增益是 `Mgen` **+3pt** / `Mhigh` **+1.6pt**（不加擴增集則 +2.1 
   2. **加一個方向拆分的可學習手指轉移層**（`WT↑` / `WT↓`）接在 BiLSTM 輸出後、
      訓練時一起學（論文 +5pt）。比 `other_models.py` 的 CRF 更值得做。
   3. 規則式資料擴增（論文 +1.2pt），與 §5.3 建議第 2 項合併規劃。
+- **建議 1、2 已寫成腳本**：`AI_fingering/pitch_difference.py`（變體 `PdF` =
+  pitch-difference 輸入 + 全曲 BiLSTM；變體 `PdF_WT` = 再加方向拆分的線性鏈
+  CRF 轉移層），train/val/test 切分與評估方法學與 `bilstm_new.py` 一致，尚待
+  在有 PIG 資料集的機器上執行。建議 3 未實作。
 - **與 §5.2 結論一致**：pitch-difference 模型不是「換架構」的反例，而是
   「特徵表示法 + 輸出約束的設計 > 模型容量」最強的正面例證——它用一個比本專案
   更小的 BiLSTM，靠「怎麼餵資料、怎麼約束輸出」贏 2–3pt。
