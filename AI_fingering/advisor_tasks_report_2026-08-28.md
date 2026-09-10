@@ -19,8 +19,9 @@
    對「Transformer 照理該比較好」的直接回應：**在 symbolic-only + PIG 規模下沒有**。
 5. **其他模型**：TCN（本次跑，64.8%）、CRF（文獻 65.0%）、HMM（文獻 64.5%）
    全部跟本專案 BiLSTM 擠在 64–66% 的 2pt 帶狀區。**換架構不是槓桿；資料量與
-   預訓練表徵才是**（唯一突破 70% 的 pitch-difference 模型靠的是特徵表示法 +
-   可彈性先驗，不是模型容量）。
+   預訓練表徵才是**（唯一突破 70% 的 pitch-difference 模型靠的是特徵表示法
+   ——相對音高差輸入——加上網路內建的方向相依手指轉移層，不是模型容量；
+   機制拆解見 §5.4）。
 
 ---
 
@@ -460,7 +461,9 @@ et al. 2023 的一階 CRF 在 PIG train→test 上 weighted Mgen = 65.0%，跟 H
 ## 5.3 建議清單（依投入報酬排序）
 
 1. **不要再賭架構**：LSTM→BiLSTM→Transformer→CRF→HMM 在這個資料量下的差距
-   都在 ±2pt 內，特徵工程（10 維 vs 1 維）的影響都比換架構大。
+   都在 ±2pt 內，特徵工程（10 維 vs 1 維）的影響都比換架構大。**唯一的例外
+   pitch-difference 模型贏也是贏在輸入表示法 + 輸出約束的設計，不是模型容量
+   （見 §5.4）——這反而是最強的正面證據。**
 2. **資料是唯一真正的槓桿**：
    - 教授方向二的**影片指法資料**（*At Your Fingertips* 從 90 支影片萃取 15 萬音符，
      微調後 symbolic SOTA → 73.6%）。
@@ -474,6 +477,94 @@ et al. 2023 的一階 CRF 在 PIG train→test 上 weighted Mgen = 65.0%，跟 H
 
 ---
 
+## 5.4 為什麼 pitch-difference 模型能突破 70%？機制拆解
+
+§5.1 的對照表裡，pitch-difference fingering matching 模型（Guan & Zhao 2022，
+EURASIP JASMP / arXiv:2108.09058）是唯一突破 70% 的模型，其餘所有架構全部擠在
+64–66%。這一節拆解它的做法，回答「它憑什麼、跟本專案的模型差在哪」。完整版
+另見 `pitch_difference_model_analysis_2026-09-10.md`。
+
+**先講結論：高分不是來自更強的模型——它的骨幹就是一個 3 層 BiLSTM，比本專案的
+`bilstm_new.py` 還小還簡單。** 差距來自三個本專案沒做的設計，加上一部分是評測
+協定較寬鬆。
+
+| # | 差異點 | 論文自報貢獻 | 本專案現況 |
+|---|---|---:|---|
+| 1 | 輸入用**相對音高差（pitch-difference）**，不是絕對音高／10 維特徵 | `Mgen` **+11~13pt**（最大單一因素） | 10 維特徵（`bilstm_new.py`）或原始音高（`lstm.py`） |
+| 2 | 網路**內部**就有方向相依的**可學習手指轉移層** `WT`（上行、下行各一個矩陣） | `Mgen` **約 +5pt** | 逐音獨立 softmax；手指相容度事後才在 Viterbi 解碼疊規則（本專案消融證明中性偏負） |
+| 3 | 預測時套 Table 1 prior rule（＝本專案 IFR 規則）＋ 規則式資料擴增 | prior rule 主要把 IFR→0；擴增集 `Mgen` +1.23pt | IFR 規則已重建驗證（08-12 報告 +1.5pt）；無資料擴增 |
+| 4 | 主消融用 **35-fold 交叉驗證**，非固定 held-out 測試集 | —（協定差異，非模型貢獻） | 全部用 Nakamura 固定切分 train 31–150 / test 1–30 |
+
+### 5.4.1 差異點 1：相對音高差輸入（最大的槓桿）
+
+論文公式 (1) 把整條音符流轉成一串 `d(t)`：單音取跟前一個音的半音差、和弦加
+`n·100`（`n`＝同起音音符數）編碼和弦位置、跳進 > 1 個八度一律壓成 `±80`
+（只留方向）。
+
+論文 §4.3.1 的數字：右手 **555** 種單音＋和弦組合 → 壓成 **108** 種
+pitch-difference token，左手 **564 → 101**，約 **5 倍的輸入空間縮減**。在
+120–150 首曲的資料量下，這帶來三個好處：(a) **移調不變性**——C 大調音階和
+D 大調音階變成同一條輸入序列；(b) **符合人類標指法方式**——看的是相鄰音的
+*變化*而非絕對琴鍵；(c) 論文消融：光換這個輸入（骨幹不變），LSTM／BiLSTM 的
+`Mgen` 各 **+12.76 / +11.33pt**。
+
+**與本專案結論一致**：`model_comparison_2026-07-31.md` 已顯示 10 維 vs 1 維特徵
+差 2.3pt，比換架構的影響大。pitch-difference 模型是「特徵表示法 > 模型容量」
+最強的正面例證。
+
+### 5.4.2 差異點 2：網路內部的方向相依手指轉移層
+
+論文公式 (10)–(17)：一個**學出來的**手指轉移機率矩陣 `WT`，**上行、下行各一個**
+（`WT↑` / `WT↓`），依當下 `sgn(d(t))` 選用，自迴歸地套在前一步的指法分布上
+（`ỹ(t) = WT · y(t−1) + λ(t)`），訓練時就在網路裡跟 BiLSTM 一起學。論文消融
+**約 +5pt**。
+
+本專案是 BiLSTM 吐**逐音獨立 softmax**，手指相容度**事後**才在 Viterbi hybrid
+解碼疊 PianoPlayer / IFR 規則——而 08-12、08-23、本報告任務 2 一致顯示這層事後
+規則對本專案 BiLSTM **中性偏負**。
+
+**跟本專案 `other_models.py` 的 BiLSTM-CRF 直接相關**：論文 §4.3.3 也試了
+BiLSTM-CRF，結果**比不加還差**，因為 CRF 轉移矩陣**不分方向**，而手指轉移合法性
+會隨音階上行／下行翻轉。所以要贏得靠**方向拆分**的轉移層，不是單純的可學習轉移
+——這預告本專案的 BiLSTM-CRF 大概率也不會贏。
+
+### 5.4.3 差異點 3：Prior rule（＝本專案 IFR）＋ 資料擴增
+
+Table 1 prior rule 就是本專案 `ifr_rules.py` 重建的規則。論文 §4.3.5：它讓
+**IFR → 0**，但對 `Mgen` 只有小幅影響——作用是保證可彈性，不是衝 match rate。
+**本專案 08-12 報告已把這條吃到（hybrid 解碼換 IFR 規則 +1.5pt）。**
+
+資料擴增：論文用 PIG 指法規則分布合成音階／琶音／未見和弦樣本加進訓練集，
+`Mgen` **+1.23pt**。本專案完全沒做（只訓練 piece 31–150），對應 §5.3 建議第 2 項。
+
+### 5.4.4 差異點 4：評測協定（部分「差距」來自這裡）
+
+本專案對照表用 Nakamura 的固定 held-out 切分（train 31–150、test 1–30 依作曲家）；
+Guan 論文主消融用 **35-fold 交叉驗證**（150 首切 35 個子集、每首曲輪流進訓練），
+明顯較寬鬆。
+
+**論文 §4.3.6 有做公平對照**：用跟 Nakamura 相同的測試集時，對最強的 3rd-order
+HMM 的增益是 `Mgen` **+3pt** / `Mhigh` **+1.6pt**（不加擴增集則 +2.1 / +0.1pt）。
+§5.1 表引用的 **70.56%** 對應完整模型；HMM 固定測試集約 64.5%。兩者看起來差
+~6pt，但論文自報的**同測試集**增益只有 +3pt——差額來自多版 ground truth 的
+`Mgen` 平均方式與部分數字取自 CV 設定。**like-for-like 的真實優勢約 2–3pt。**
+
+### 5.4.5 對本專案的意義
+
+- **已吃到**：Table 1 prior rule（IFR），08-12 報告 +1.5pt。
+- **沒吃到、論文證明有效、值得試**（依投入報酬）：
+  1. **把輸入改成 pitch-difference 表示法**（論文 +11~13pt 的來源）。成本低——
+     只改特徵前處理，BiLSTM 骨幹／切分／評估指標都不動。**這是最值得做的
+     單一實驗。**
+  2. **加一個方向拆分的可學習手指轉移層**（`WT↑` / `WT↓`）接在 BiLSTM 輸出後、
+     訓練時一起學（論文 +5pt）。比 `other_models.py` 的 CRF 更值得做。
+  3. 規則式資料擴增（論文 +1.2pt），與 §5.3 建議第 2 項合併規劃。
+- **與 §5.2 結論一致**：pitch-difference 模型不是「換架構」的反例，而是
+  「特徵表示法 + 輸出約束的設計 > 模型容量」最強的正面例證——它用一個比本專案
+  更小的 BiLSTM，靠「怎麼餵資料、怎麼約束輸出」贏 2–3pt。
+
+---
+
 # 檔案清單
 
 | 檔案 | 內容 |
@@ -483,6 +574,7 @@ et al. 2023 的一階 CRF 在 PIG train→test 上 weighted Mgen = 65.0%，跟 H
 | `handsize_quick.py` | 任務 3（消融第 4 項 4a）：IFR arm 掃 hand_size S/M/L/XL |
 | `transformer_variants.py` | 任務 4：全曲序列 Transformer / Conformer / BiLSTM+attention 四種架構 |
 | `other_models.py` | 任務 5：TCN 與 BiLSTM-CRF |
+| `pitch_difference_model_analysis_2026-09-10.md` | 任務 5（§5.4）：pitch-difference 模型機制拆解的完整版（2026-09-10 補） |
 | `outputs_bilstm_combine_v2/` `outputs_transformer_variants/` `outputs_other_models/` | 各實驗的 CSV / 混淆矩陣 |
 | `training_logs/*_0828.log` | 本次所有重跑的完整 stdout |
 
@@ -492,7 +584,8 @@ et al. 2023 的一階 CRF 在 PIG train→test 上 weighted Mgen = 65.0%，跟 H
 
 ## Sources
 
-- [Estimation of playable piano fingering by pitch-difference fingering match model (EURASIP JASMP 2022)](https://asmp-eurasipjournals.springeropen.com/articles/10.1186/s13636-022-00237-8)
+- [Estimation of playable piano fingering by pitch-difference fingering match model (Guan & Zhao, EURASIP JASMP 2022)](https://asmp-eurasipjournals.springeropen.com/articles/10.1186/s13636-022-00237-8) — arXiv:2108.09058；§5.4 機制拆解的一手來源（公式 1、10–18、Table 1、§4.3 消融）
+- [Statistical Learning and Estimation of Piano Fingering (Nakamura et al., Information Sciences 517, 2020)](https://www.sciencedirect.com/science/article/abs/pii/S0020025519310394) — PIG 資料集、3rd-order HMM、§5.4.4 引用的固定測試集切分
 - [Modeling Piano Fingering Decisions with Conditional Random Fields (Randolph et al., SMC 2023)](https://nlp.lab.uic.edu/wp-content/uploads/sites/314/2023/06/Randolph_CRF2.pdf)
 - [At Your Fingertips: Extracting Piano Fingering Instructions from Videos (arXiv:2303.03745)](https://arxiv.org/abs/2303.03745)
 - [Automatic Piano Fingering from Partially Annotated Scores using Autoregressive Neural Networks (Ramoneda et al., ACM MM 2022)](https://dl.acm.org/doi/10.1145/3503161.3548372)
