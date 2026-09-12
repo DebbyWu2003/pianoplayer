@@ -300,6 +300,14 @@ class PdfBiLSTMDirCRF(tf.keras.Model):
             name="dir_transitions", shape=(N_BUCKETS, n_tags, n_tags),
             initializer="glorot_uniform", trainable=True,
         )
+        self.loss_tracker = tf.keras.metrics.Mean(name="loss")
+
+    @property
+    def metrics(self):
+        # Keras 3 需要透過 self.metrics 公開自訂的 loss tracker，否則 fit()
+        # 回報的 loss/val_loss 會固定顯示 0（EarlyStopping 因此在第 1 epoch
+        # 就誤判「已是最佳」並提前停止、回復到幾乎未訓練的權重）。
+        return [self.loss_tracker]
 
     def call(self, x, training=False):
         tok = tf.cast(x[..., 0], tf.int32)
@@ -324,12 +332,15 @@ class PdfBiLSTMDirCRF(tf.keras.Model):
             loss = dir_crf_nll(unary, y, mask, buckets, self.transitions)
         grads = tape.gradient(loss, self.trainable_variables)
         self.optimizer.apply_gradients(zip(grads, self.trainable_variables))
-        return {"loss": loss}
+        self.loss_tracker.update_state(loss)
+        return {"loss": self.loss_tracker.result()}
 
     def test_step(self, data):
         x, y, mask, buckets = self._unpack(data)
         unary = self(x, training=False)
-        return {"loss": dir_crf_nll(unary, y, mask, buckets, self.transitions)}
+        loss = dir_crf_nll(unary, y, mask, buckets, self.transitions)
+        self.loss_tracker.update_state(loss)
+        return {"loss": self.loss_tracker.result()}
 
 
 # ==========================================================================
