@@ -32,22 +32,28 @@ CORNER_LABELS = ["LT", "RT", "RB", "LB"]
 
 def load_first_frame(video_path: str | None):
     if not video_path:
-        return None, []
+        return None, None, []
     cap = cv2.VideoCapture(video_path)
     ok, frame = cap.read()
     cap.release()
     if not ok:
-        return None, []
-    return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), []
+        return None, None, []
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    return rgb, rgb, []
 
 
-def on_image_click(image: np.ndarray, points: list, evt: gr.SelectData):
-    if image is None:
-        return image, points
+def on_image_click(raw_image: np.ndarray, points: list, evt: gr.SelectData):
+    """`raw_image` 是 `raw_image_state` 存的乾淨原始影格，不是畫面上目前顯示、
+    已經畫過點的 `calib_image`——每次點擊都要在乾淨影格上重畫全部的點，不能
+    疊加在上一次畫過的圖上，否則 `reset_points` 清空點列表後，舊的圓點還是
+    會留在畫面上（因為畫面顯示的圖本身已經被畫過、回不去乾淨版本）。
+    """
+    if raw_image is None:
+        return raw_image, points
     if len(points) >= 4:
-        return draw_points(image, points), points
+        return draw_points(raw_image, points), points
     points = points + [(float(evt.index[0]), float(evt.index[1]))]
-    return draw_points(image, points), points
+    return draw_points(raw_image, points), points
 
 
 def draw_points(image: np.ndarray, points: list) -> np.ndarray:
@@ -62,8 +68,8 @@ def draw_points(image: np.ndarray, points: list) -> np.ndarray:
     return canvas
 
 
-def reset_points(image: np.ndarray | None):
-    return image, []
+def reset_points(raw_image: np.ndarray | None):
+    return raw_image, []
 
 
 def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, top_n):
@@ -118,6 +124,7 @@ def build_app() -> gr.Blocks:
             "標一次鍵盤四個角，就能拿到「你的指法 vs AI 建議指法」的比對報告。"
         )
         points_state = gr.State([])
+        raw_image_state = gr.State(None)  # 沒被畫過點的乾淨原始影格，reset/重畫都從這裡取用
 
         with gr.Row():
             video_input = gr.Video(label="1. 上傳影片")
@@ -128,9 +135,9 @@ def build_app() -> gr.Blocks:
             calib_image = gr.Image(label="點擊鍵盤四角", interactive=False)
             reset_btn = gr.Button("重新標記")
 
-        video_input.change(load_first_frame, inputs=video_input, outputs=[calib_image, points_state])
-        calib_image.select(on_image_click, inputs=[calib_image, points_state], outputs=[calib_image, points_state])
-        reset_btn.click(reset_points, inputs=calib_image, outputs=[calib_image, points_state])
+        video_input.change(load_first_frame, inputs=video_input, outputs=[calib_image, raw_image_state, points_state])
+        calib_image.select(on_image_click, inputs=[raw_image_state, points_state], outputs=[calib_image, points_state])
+        reset_btn.click(reset_points, inputs=raw_image_state, outputs=[calib_image, points_state])
 
         with gr.Row():
             hand_size_mode = gr.Dropdown(
