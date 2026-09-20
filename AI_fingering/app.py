@@ -1,0 +1,161 @@
+"""Phase 9：把 `pipeline.py` 包成一個網頁介面，使用者上傳影片＋MIDI 檔、
+點四下標鍵盤角、按分析，拿到報告。
+
+⚠️ 這支腳本裡的滑鼠點擊互動（鍵盤校正那步）沒辦法在這次開發過程自動測試
+——`gr.Image.select()` 事件需要真人在瀏覽器裡實際點擊，這裡只能保證：
+  1. 程式碼邏輯正確（座標累積、繪圖、傳給 `pipeline.analyze` 的參數對得上）。
+  2. `pipeline.analyze` 本身已經用真實影片＋MIDI 檔驗證過完整跑得通
+     （見 `pianovam_video_2024-09-04_17-02-04` 那組測試，直接呼叫
+     `pipeline.py` 的 CLI 版本得到合理結果）。
+  3. 這個 Gradio app 啟動不會崩潰（用 `--smoke-test` 模式驗證，見檔尾）。
+真正的點擊校正流程，需要使用者自己在瀏覽器裡操作一次才能確認好不好用。
+
+用法
+----
+  python app.py                  # 啟動網頁介面（http://127.0.0.1:7860）
+  python app.py --smoke-test     # 只確認 app 建得起來、啟動得了，不留著跑
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+
+import cv2
+import gradio as gr
+import numpy as np
+
+from pipeline import analyze
+
+CORNER_LABELS = ["LT", "RT", "RB", "LB"]
+
+
+def load_first_frame(video_path: str | None):
+    if not video_path:
+        return None, []
+    cap = cv2.VideoCapture(video_path)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        return None, []
+    return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), []
+
+
+def on_image_click(image: np.ndarray, points: list, evt: gr.SelectData):
+    if image is None:
+        return image, points
+    if len(points) >= 4:
+        return draw_points(image, points), points
+    points = points + [(float(evt.index[0]), float(evt.index[1]))]
+    return draw_points(image, points), points
+
+
+def draw_points(image: np.ndarray, points: list) -> np.ndarray:
+    canvas = image.copy()
+    for i, (x, y) in enumerate(points):
+        cv2.circle(canvas, (int(x), int(y)), 8, (255, 0, 0), -1)
+        label = CORNER_LABELS[i] if i < len(CORNER_LABELS) else "?"
+        cv2.putText(canvas, label, (int(x) + 12, int(y) - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 0, 0), 2)
+    if len(points) >= 2:
+        pts = np.array(points, dtype=np.int32)
+        cv2.polylines(canvas, [pts], isClosed=len(points) == 4, color=(0, 200, 0), thickness=2)
+    return canvas
+
+
+def reset_points(image: np.ndarray | None):
+    return image, []
+
+
+def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, top_n):
+    if video_path is None or midi_path is None:
+        return "請先上傳影片跟 MIDI 檔。", None, None
+    if len(points) != 4:
+        return f"鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 LT→RT→RB→LB）。", None, None
+
+    calibration = {f"Point_{label}": f"{x:.0f}, {y:.0f}" for label, (x, y) in zip(CORNER_LABELS, points)}
+
+    result = analyze(
+        video_path, midi_path, calibration,
+        hand_size_mode=hand_size_mode if hand_size_mode != "auto" else "auto",
+        min_confidence=min_confidence, top_n=int(top_n),
+    )
+    summary = result["summary"]
+    if summary["n_transitions"] == 0:
+        return "分析完成，但沒有足夠的高信心音符可以比對（可能是影片太短，或手部偵測不到）。", None, None
+
+    summary_md = (
+        f"### 分析結果\n\n"
+        f"- 整體符合率：**{summary['match_rate']:.1%}**\n"
+        f"- 平均移動成本——真實彈法：{summary['cost_real_mean']:.2f}\n"
+        f"- 平均移動成本——模型建議：{summary['cost_model_mean']:.2f}\n"
+        f"- 差值：{summary['cost_diff_mean']:+.2f}"
+        f"（{'模型建議較費力' if summary['cost_diff_mean'] > 0 else '模型建議較省力'}）\n"
+        f"- 參與比對的轉移數：{summary['n_transitions']}\n"
+        f"- 估計手掌大小：Left hf={summary['hf_by_hand']['Left']:.2f}／"
+        f"Right hf={summary['hf_by_hand']['Right']:.2f}\n"
+    )
+    top_df = result["top_divergent"].copy()
+    if len(top_df):
+        top_df["時間"] = top_df["onset"].apply(lambda s: f"{int(s // 60)}:{s % 60:05.2f}")
+        top_df = top_df[["時間", "hand", "midi_note", "real_finger", "model_finger", "cost_diff"]]
+        top_df.columns = ["影片時間", "手", "MIDI音高", "真實指法", "建議指法", "負擔差"]
+
+    return summary_md, top_df, result["detail"]
+
+
+def build_app() -> gr.Blocks:
+    with gr.Blocks(title="指法比對系統（雛形）") as demo:
+        gr.Markdown(
+            "# 指法比對系統（Phase 9 雛形）\n"
+            "上傳你彈奏的影片（正上方俯拍、看得到完整 88 鍵）跟對應的 MIDI 檔，"
+            "標一次鍵盤四個角，就能拿到「你的指法 vs AI 建議指法」的比對報告。"
+        )
+        points_state = gr.State([])
+
+        with gr.Row():
+            video_input = gr.Video(label="1. 上傳影片")
+            midi_input = gr.File(label="2. 上傳 MIDI 檔", file_types=[".mid", ".midi"])
+
+        gr.Markdown("### 3. 鍵盤校正：依序點擊「左上→右上→右下→左下」四個角")
+        with gr.Row():
+            calib_image = gr.Image(label="點擊鍵盤四角", interactive=False)
+            reset_btn = gr.Button("重新標記")
+
+        video_input.change(load_first_frame, inputs=video_input, outputs=[calib_image, points_state])
+        calib_image.select(on_image_click, inputs=[calib_image, points_state], outputs=[calib_image, points_state])
+        reset_btn.click(reset_points, inputs=calib_image, outputs=[calib_image, points_state])
+
+        with gr.Row():
+            hand_size_mode = gr.Dropdown(
+                ["auto", "S", "M", "L", "XL"], value="auto", label="4. 手掌大小（auto=從影片自動估計）"
+            )
+            min_confidence = gr.Slider(0.5, 1.0, value=0.8, step=0.05, label="信心門檻")
+            top_n = gr.Slider(5, 30, value=15, step=1, label="列出前 N 個最偏離的音符")
+
+        analyze_btn = gr.Button("5. 開始分析", variant="primary")
+        summary_output = gr.Markdown()
+        top_divergent_output = gr.Dataframe(label="最偏離的音符")
+        detail_output = gr.Dataframe(label="逐音符明細", visible=False)
+
+        analyze_btn.click(
+            run_analysis,
+            inputs=[video_input, midi_input, points_state, hand_size_mode, min_confidence, top_n],
+            outputs=[summary_output, top_divergent_output, detail_output],
+        )
+    return demo
+
+
+if __name__ == "__main__":
+    import sys
+
+    demo = build_app()
+    if "--smoke-test" in sys.argv:
+        print("Smoke test：確認 app 建得起來、啟動得了...")
+        demo.launch(prevent_thread_lock=True, show_error=True, quiet=True)
+        import time
+
+        time.sleep(2)
+        demo.close()
+        print("Smoke test 通過：app 成功啟動並關閉，沒有拋出例外。")
+    else:
+        demo.launch()

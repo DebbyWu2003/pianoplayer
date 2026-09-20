@@ -6,3 +6,9 @@ pp_aux_cache/
 vgmidi_data/
 training_logs/
 *.log
+
+# PianoVAM 資料集（下載內容，877MB+，CC-BY-NC-SA 授權不宜提交）
+pianovam_sample/
+pianovam_sample_ownextract/
+# 下載的 MediaPipe 手部偵測模型檔（第三方二進位，可重新下載）
+mediapipe_models/
