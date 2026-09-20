@@ -25,9 +25,18 @@ import cv2
 import gradio as gr
 import numpy as np
 
+from pig_pipeline import HAND_SIZE_FACTORS
 from pipeline import analyze
 
 CORNER_LABELS = ["LT", "RT", "RB", "LB"]
+HAND_SIZE_CHOICES = ["auto"] + sorted(HAND_SIZE_FACTORS, key=HAND_SIZE_FACTORS.get)
+
+
+def nearest_hand_size_label(hf: float) -> str:
+    """給自動估計出來的 hf，找 `HAND_SIZE_FACTORS` 裡最接近的固定尺寸標籤
+    （XXS~XXL），方便使用者下次直接選這個尺寸，不用每次都等自動估計。
+    """
+    return min(HAND_SIZE_FACTORS, key=lambda label: abs(HAND_SIZE_FACTORS[label] - hf))
 
 
 def load_first_frame(video_path: str | None):
@@ -91,27 +100,42 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
 
     pct = summary.get("cost_diff_pct")
     reach_diff = summary.get("reach_diff_cm_mean")
-    summary_md = (
-        f"### 分析結果\n\n"
-        f"- 整體符合率：**{summary['match_rate']:.1%}**\n"
-        f"- 手指平均移動距離——真實彈法：{summary['reach_real_cm_mean']:.2f} cm／"
-        f"模型建議：{summary['reach_model_cm_mean']:.2f} cm\n"
-        f"- 差值：{reach_diff:+.2f} cm"
-        f"（{'模型建議平均要伸得更遠' if reach_diff > 0 else '模型建議平均伸得更近、更省力'}）\n"
-        f"- 換算成相對百分比：模型建議平均比真人彈法{'費力' if pct and pct > 0 else '省力'} "
-        f"{abs(pct):.1f}%\n"
+
+    # 手指負擔比較獨立成一張表，跟「符合率」「手掌大小」等其他資訊分開，
+    # 這幾個數字（真實/模型移動距離、差值、相對百分比）彼此高度相關，
+    # 放在一起比較好對照。
+    reach_direction = "模型建議平均要伸得更遠、較費力" if reach_diff > 0 else "模型建議平均伸得更近、較省力"
+    pct_direction = "費力" if pct and pct > 0 else "省力"
+    reach_table = (
+        "#### 手指負擔比較\n\n"
+        "| 指標 | 數值 |\n"
+        "|---|---:|\n"
+        f"| 真實彈法移動距離 | {summary['reach_real_cm_mean']:.2f} cm |\n"
+        f"| 模型建議移動距離 | {summary['reach_model_cm_mean']:.2f} cm |\n"
+        f"| 差值 | {reach_diff:+.2f} cm（{reach_direction}） |\n"
+        f"| 換算成相對百分比 | {pct_direction} {abs(pct):.1f}% |\n"
     )
     if pct is not None and reach_diff is not None and (reach_diff > 0) != (pct > 0):
-        summary_md += (
-            "> ⚠️ 上面兩個數字方向不一致：「移動距離」只看純物理距離，"
+        reach_table += (
+            "\n> ⚠️ 上面兩個數字方向不一致：「移動距離」只看純物理距離，"
             "「相對百分比」還考慮了手指力量強弱跟彈奏速度，兩者評的是不同東西；"
             "差異本身很小、又只有少量轉移可比對時，方向對不上是正常的統計雜訊，"
             "不代表分析有錯，建議多看幾筆錄音、别只看單一筆的方向。\n"
         )
-    summary_md += (
+
+    # 手掌大小：除了自動估計出來的 hf 原始值，也換算成最接近的固定尺寸標籤
+    # （XXS~XXL），方便使用者下次直接在上方選單選這個尺寸，不用每次等自動估計。
+    left_hf, right_hf = summary["hf_by_hand"]["Left"], summary["hf_by_hand"]["Right"]
+    left_size, right_size = nearest_hand_size_label(left_hf), nearest_hand_size_label(right_hf)
+
+    summary_md = (
+        f"### 分析結果\n\n"
+        f"整體符合率：**{summary['match_rate']:.1%}**\n\n"
+        f"{reach_table}\n"
         f"- 參與比對的轉移數：{summary['n_transitions']}\n"
-        f"- 估計手掌大小：Left hf={summary['hf_by_hand']['Left']:.2f}／"
-        f"Right hf={summary['hf_by_hand']['Right']:.2f}\n"
+        f"- 估計手掌大小：Left hf={left_hf:.2f}（最接近 **{left_size}** 尺寸）／"
+        f"Right hf={right_hf:.2f}（最接近 **{right_size}** 尺寸）\n"
+        f"  　→ 下次分析同一雙手，可以直接在上方選單選對應尺寸，不用等自動估計\n"
         f"- <details><summary>無單位的原始移動成本分數（研究用，點開看）</summary>"
         f"真實彈法 {summary['cost_real_mean']:.2f}／模型建議 {summary['cost_model_mean']:.2f}／"
         f"差值 {summary['cost_diff_mean']:+.2f}</details>\n"
@@ -150,7 +174,8 @@ def build_app() -> gr.Blocks:
 
         with gr.Row():
             hand_size_mode = gr.Dropdown(
-                ["auto", "S", "M", "L", "XL"], value="auto", label="4. 手掌大小（auto=從影片自動估計）"
+                HAND_SIZE_CHOICES, value="auto",
+                label="4. 手掌大小（auto=從影片自動估計；分析完可以看下方建議尺寸，下次直接選）",
             )
             min_confidence = gr.Slider(0.5, 1.0, value=0.8, step=0.05, label="信心門檻")
             top_n = gr.Slider(5, 30, value=15, step=1, label="列出前 N 個最偏離的音符")
