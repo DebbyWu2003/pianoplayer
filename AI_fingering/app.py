@@ -100,26 +100,28 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
 
     pct = summary.get("cost_diff_pct")
     reach_diff = summary.get("reach_diff_cm_mean")
+    match_rate = summary["match_rate"]
+    n_trans = summary["n_transitions"]
 
-    # 手指負擔比較獨立成一張表，跟「符合率」「手掌大小」等其他資訊分開，
-    # 這幾個數字（真實/模型移動距離、差值、相對百分比）彼此高度相關，
-    # 放在一起比較好對照。
-    reach_direction = "模型建議平均要伸得更遠、較費力" if reach_diff > 0 else "模型建議平均伸得更近、較省力"
-    pct_direction = "費力" if pct and pct > 0 else "省力"
-    reach_table = (
-        "#### 手指負擔比較\n\n"
-        "| 指標 | 數值 |\n"
-        "|---|---:|\n"
-        f"| 真實彈法移動距離 | {summary['reach_real_cm_mean']:.2f} cm |\n"
-        f"| 模型建議移動距離 | {summary['reach_model_cm_mean']:.2f} cm |\n"
-        f"| 差值 | {reach_diff:+.2f} cm（{reach_direction}） |\n"
-        f"| 換算成相對百分比 | {pct_direction} {abs(pct):.1f}% |\n"
+    # 兩個方向詞永遠明講「AI 建議 vs 你的彈法」，不要只留「費力/省力」讓人
+    # 猜不出來是在跟誰比——這是使用者實際回報看不懂的地方，之前的版本漏講
+    # 了比較對象。
+    pct_verdict = (
+        f"AI 建議的指法整體上比你的彈法**{'費力' if pct and pct > 0 else '省力'} {abs(pct):.1f}%**"
+        if pct is not None else "沒有足夠資料換算省力程度"
     )
+    reach_sentence = (
+        f"平均每次換手指，你彈奏時手指移動了 {summary['reach_real_cm_mean']:.2f} cm，"
+        f"AI 建議的指法則需要移動 {summary['reach_model_cm_mean']:.2f} cm"
+        f"（差 {reach_diff:+.2f} cm）"
+    )
+
+    headline = f"## 🎹 {pct_verdict}\n\n{reach_sentence}。\n"
     if pct is not None and reach_diff is not None and (reach_diff > 0) != (pct > 0):
-        reach_table += (
-            "\n> ⚠️ 上面兩個數字方向不一致：「移動距離」只看純物理距離，"
-            "「相對百分比」還考慮了手指力量強弱跟彈奏速度，兩者評的是不同東西；"
-            "差異本身很小、又只有少量轉移可比對時，方向對不上是正常的統計雜訊，"
+        headline += (
+            "\n> ⚠️ 這兩個角度的方向剛好不一致：純看「移動距離」是一種說法，"
+            "但「省力百分比」還多考慮了手指力量強弱跟彈奏速度，兩者評的是不同東西；"
+            "差異本身很小、可比對的次數也不多時，兩種算法對不上是正常的統計雜訊，"
             "不代表分析有錯，建議多看幾筆錄音、别只看單一筆的方向。\n"
         )
 
@@ -130,15 +132,21 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
 
     summary_md = (
         f"### 分析結果\n\n"
-        f"整體符合率：**{summary['match_rate']:.1%}**\n\n"
-        f"{reach_table}\n"
-        f"- 參與比對的轉移數：{summary['n_transitions']}\n"
-        f"- 估計手掌大小：Left hf={left_hf:.2f}（最接近 **{left_size}** 尺寸）／"
-        f"Right hf={right_hf:.2f}（最接近 **{right_size}** 尺寸）\n"
-        f"  　→ 下次分析同一雙手，可以直接在上方選單選對應尺寸，不用等自動估計\n"
-        f"- <details><summary>無單位的原始移動成本分數（研究用，點開看）</summary>"
-        f"真實彈法 {summary['cost_real_mean']:.2f}／模型建議 {summary['cost_model_mean']:.2f}／"
-        f"差值 {summary['cost_diff_mean']:+.2f}</details>\n"
+        f"{headline}\n"
+        f"---\n\n"
+        f"#### 你彈的手指，跟 AI 建議的手指有多像？\n"
+        f"這段影片裡，AI 建議的手指和你實際彈奏用的手指，**完全一樣的比例是 "
+        f"{match_rate:.1%}**（每 10 個音符大約有 {match_rate * 10:.0f} 個一樣）。\n"
+        f"共比對了 {n_trans} 次「換手指」的動作（信心不夠高、判斷不準的音符不列入計算，避免誤判拉低可信度）。\n\n"
+        f"#### 你的手掌大小\n"
+        f"系統從影片自動估計：左手最接近 **{left_size}** 尺寸（hf={left_hf:.2f}）、"
+        f"右手最接近 **{right_size}** 尺寸（hf={right_hf:.2f}）。"
+        f"下次分析同一雙手，可以直接在上面的選單選這個尺寸，不用每次都等自動估計。\n\n"
+        f"<details><summary>研究用的原始分數（一般使用者可以忽略）</summary>\n\n"
+        f"無單位的移動成本分數——真實彈法 {summary['cost_real_mean']:.2f}／"
+        f"模型建議 {summary['cost_model_mean']:.2f}／差值 {summary['cost_diff_mean']:+.2f}"
+        f"（這個分數同時考慮了距離、手指力量強弱、彈奏速度，數字本身沒有校準單位，只能相對比較）"
+        f"\n\n</details>\n"
     )
     top_df = result["top_divergent"].copy()
     if len(top_df):
