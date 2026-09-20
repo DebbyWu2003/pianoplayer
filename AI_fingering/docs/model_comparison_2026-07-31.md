@@ -57,6 +57,54 @@
 | RH | piece 121–150（Beethoven/Dvořák/Mendelssohn/… 混合） | 70.80% |
 | LH | 同上 | 71.62% |
 
+### 補充：pitch-difference 重現實驗（2026-09-12，同一套切分，可直接比較）
+
+`pitch_difference.py` 把 Guan & Zhao (2022) 的兩項關鍵設計搬進本專案 pipeline
+（切分、10 類別權重、PieceBatchGenerator、hybrid 選用方法學都與上表一致，唯一
+變數是輸入表示法 / 輸出轉移層）。詳細機制與逐步結果見
+`pitch_difference_model_analysis_2026-09-10.md` §6。
+
+| 模型 | 解碼 | 加權平均 GM |
+|---|---|---:|
+| `pitch_difference.py` PdF（pitch-difference 輸入） | raw | 64.08% |
+| `pitch_difference.py` PdF | +IFR hybrid | 65.30% |
+| `pitch_difference.py` PdF_WT（+ 方向拆分可學習轉移層） | dir-CRF raw | 66.14% |
+| `pitch_difference.py` PdF_WT | dir-CRF +IFR HARD | 65.99% |
+
+加進上面「可直接比較」的排名：PdF_WT dir-CRF raw（66.14%）僅次於
+`bilstm_new.py`（66.44%），排名第 2，但仍未超過本專案既有 baseline；PdF 的兩種
+解碼都低於 baseline。也就是說，論文自報的 pitch-difference 輸入 +11~13pt、
+可學習轉移層 +5pt 的增益，在本專案已經疊了 10 維特徵 + IFR hybrid 的 baseline
+上沒有重現——打平，不是提升。
+
+### 補充二：規則式資料擴增（2026-09-14，負面結果）
+
+用本專案既有的 PianoPlayer 規則引擎（`Hand.generate()`）幫合成的音階/琶音/
+和弦練習曲標指法，混入訓練集重跑 `pitch_difference.py aug`（實作見
+`augment_data.py`，細節見 `pitch_difference_model_analysis_2026-09-10.md`
+§8.1）：
+
+| 模型 | 解碼 | 無擴增 | 加擴增 | Δ |
+|---|---|---:|---:|---:|
+| PdF | raw | 64.08% | 63.70% | -0.38pt |
+| PdF | +IFR adaptive | 65.30% | 65.41% | +0.11pt |
+| PdF_WT | dir-CRF | 66.14% | 64.84% | -1.30pt |
+| PdF_WT | +IFR HARD | 65.99% | 65.62% | -0.37pt |
+
+沒有一個組合變好，PdF_WT 掉最多。原因：PianoPlayer 自己對真實 PIG 資料的
+指法準確率只有 ~44%（見本文件結論一節），拿它標的合成資料訓練，等於混入
+一批跟人類標註方式不一致的雜訊標籤。**這條路目前不建議繼續投入。**
+
+### 補充三：baseline 的 5-fold CV 協定實驗（2026-09-14，正面但幅度小）
+
+論文主消融用 35-fold CV（150 首曲池輪流當測試集），比本文件的固定切分寬鬆。
+完整 35-fold 在純 CPU 環境要 17–35 小時，改用 5-fold 當低成本代理（實作見
+`baseline_kfold.py`，細節見 `pitch_difference_model_analysis_2026-09-10.md`
+§8.2）：`bilstm_new.py` 同一套架構/解碼邏輯，5 折測試預測拼起來（等於 150
+首曲子全部各測一次）加權平均 GM **67.19%**，比本文件固定切分的 **66.44%**
+高 **0.75pt**。方向支持「評測協定較寬鬆」的假設，但幅度遠小於論文對 HMM
+自報的 2–3pt——代表評測協定不是本專案沒重現論文級增益的主因。
+
 ## 結論：目前表現最好的是哪個？
 
 **`bilstm_new.py` 的底層 10 特徵全曲 BiLSTM（未套用 hybrid 解碼）目前表現最好，加權平均 GM 約 66.4%**，這剛好落在你印象中「66~68%」的範圍，證實這是目前這批模型的真實水準、不是記錯。具體排名（可比較的 5 個模型，依實際跑出來會輸出的數字）：

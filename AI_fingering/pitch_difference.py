@@ -29,10 +29,13 @@ adaptive  疊論文 IFR / Table 1 規則的 hybrid Viterbi（`ifr_rules`），�
           才採用，否則退回 raw —— 與 `bilstm_new.py` 相同。PdF_WT 另外用驗證集
           決定要不要在 Viterbi 疊 IFR HARD 遮罩（保證可彈性，論文 IFR→0 的做法）。
 
-未實作
-------
-§5.4.5 建議 3（規則式資料擴增）不在本腳本範圍 —— 見 docs 報告 §5.3 建議第 2 項，
-與影片 / rudiments 資料一起規劃。
+規則式資料擴增（2026-09-14 補）
+------------------------------
+加 "aug" 參數時，在 base_train（vocab 建立前）併入 `augment_data.py` 合成的
+音階／琶音／和弦練習曲（PianoPlayer 規則引擎標註指法），對應
+`pitch_difference_model_analysis_2026-09-10.md` §7 建議 1／論文差異點 3 的
+擴增集部分。val/test 集不變，仍只用真實 PIG 資料，避免評測失真。輸出目錄另存
+`outputs_pitch_difference_aug/`，不覆蓋既有（無擴增）結果。
 
 論文公式 (1) 的重建
 -------------------
@@ -45,9 +48,10 @@ adaptive  疊論文 IFR / Table 1 規則的 hybrid Viterbi（`ifr_rules`），�
 
 用法
 ----
-  python pitch_difference.py            # 兩個變體都跑
-  python pitch_difference.py PdF        # 只跑 PdF
+  python pitch_difference.py                # 兩個變體都跑
+  python pitch_difference.py PdF             # 只跑 PdF
   python pitch_difference.py PdF_WT
+  python pitch_difference.py PdF_WT aug      # 加規則式資料擴增（訓練集才加）
 
 不修改任何既有檔案。`checkpoints_pitch_difference/` 與 `outputs_pitch_difference/`
 已被 `.gitignore` 的 `checkpoints_*` / `outputs_*` 規則涵蓋。
@@ -101,8 +105,10 @@ folder_path = os.environ.get(
         "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles",
     ),
 )
-checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_pitch_difference")
-output_dir = os.path.join(os.getcwd(), "outputs_pitch_difference")
+AUGMENT = "aug" in sys.argv[1:]
+
+checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_pitch_difference" + ("_aug" if AUGMENT else ""))
+output_dir = os.path.join(os.getcwd(), "outputs_pitch_difference" + ("_aug" if AUGMENT else ""))
 os.makedirs(checkpoint_dir, exist_ok=True)
 os.makedirs(output_dir, exist_ok=True)
 
@@ -426,7 +432,7 @@ for fp in all_files:
                 test_files_map[comp].append(fp)
                 break
 train_files, val_files = split_train_val_by_piece(train_files_all, val_ratio=VAL_RATIO, seed=VAL_SEED)
-print(f"訓練曲檔 {len(train_files)} | 驗證曲檔 {len(val_files)} | 變體 {selected}")
+print(f"訓練曲檔 {len(train_files)} | 驗證曲檔 {len(val_files)} | 變體 {selected} | 資料擴增 {AUGMENT}")
 print("基準線（bilstm_new.py 全曲 BiLSTM，10 維特徵）：加權平均 GM 約 65.6~66.4%（見 docs/model_comparison_2026-07-31.md）")
 
 rows: list[dict] = []
@@ -441,6 +447,13 @@ for name in selected:
         base_train = collect_piece_sequences(train_files, channel)
         base_val = collect_piece_sequences(val_files, channel)
         base_test = {c: collect_piece_sequences(f, channel) for c, f in test_files_map.items()}
+
+        if AUGMENT:
+            import augment_data
+            aug_pieces = augment_data.build_augmentation_pieces(side)
+            print(f"  + 規則式資料擴增：{len(aug_pieces)} 首合成曲目"
+                  f"（音階/琶音/和弦，PianoPlayer 規則標註，只加進訓練集）")
+            base_train = base_train + aug_pieces
 
         vocab = build_pdf_vocab([pitch_difference_sequence(p.events) for p in base_train])
         vocab_size = len(vocab) + 2
