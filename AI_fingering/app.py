@@ -100,6 +100,15 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
         f"（{'模型建議平均要伸得更遠' if reach_diff > 0 else '模型建議平均伸得更近、更省力'}）\n"
         f"- 換算成相對百分比：模型建議平均比真人彈法{'費力' if pct and pct > 0 else '省力'} "
         f"{abs(pct):.1f}%\n"
+    )
+    if pct is not None and reach_diff is not None and (reach_diff > 0) != (pct > 0):
+        summary_md += (
+            "> ⚠️ 上面兩個數字方向不一致：「移動距離」只看純物理距離，"
+            "「相對百分比」還考慮了手指力量強弱跟彈奏速度，兩者評的是不同東西；"
+            "差異本身很小、又只有少量轉移可比對時，方向對不上是正常的統計雜訊，"
+            "不代表分析有錯，建議多看幾筆錄音、别只看單一筆的方向。\n"
+        )
+    summary_md += (
         f"- 參與比對的轉移數：{summary['n_transitions']}\n"
         f"- 估計手掌大小：Left hf={summary['hf_by_hand']['Left']:.2f}／"
         f"Right hf={summary['hf_by_hand']['Right']:.2f}\n"
