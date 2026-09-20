@@ -83,16 +83,23 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
     if summary["n_transitions"] == 0:
         return "分析完成，但沒有足夠的高信心音符可以比對（可能是影片太短，或手部偵測不到）。", None, None
 
+    pct = summary.get("cost_diff_pct")
+    reach_diff = summary.get("reach_diff_cm_mean")
     summary_md = (
         f"### 分析結果\n\n"
         f"- 整體符合率：**{summary['match_rate']:.1%}**\n"
-        f"- 平均移動成本——真實彈法：{summary['cost_real_mean']:.2f}\n"
-        f"- 平均移動成本——模型建議：{summary['cost_model_mean']:.2f}\n"
-        f"- 差值：{summary['cost_diff_mean']:+.2f}"
-        f"（{'模型建議較費力' if summary['cost_diff_mean'] > 0 else '模型建議較省力'}）\n"
+        f"- 手指平均移動距離——真實彈法：{summary['reach_real_cm_mean']:.2f} cm／"
+        f"模型建議：{summary['reach_model_cm_mean']:.2f} cm\n"
+        f"- 差值：{reach_diff:+.2f} cm"
+        f"（{'模型建議平均要伸得更遠' if reach_diff > 0 else '模型建議平均伸得更近、更省力'}）\n"
+        f"- 換算成相對百分比：模型建議平均比真人彈法{'費力' if pct and pct > 0 else '省力'} "
+        f"{abs(pct):.1f}%\n"
         f"- 參與比對的轉移數：{summary['n_transitions']}\n"
         f"- 估計手掌大小：Left hf={summary['hf_by_hand']['Left']:.2f}／"
         f"Right hf={summary['hf_by_hand']['Right']:.2f}\n"
+        f"- <details><summary>無單位的原始移動成本分數（研究用，點開看）</summary>"
+        f"真實彈法 {summary['cost_real_mean']:.2f}／模型建議 {summary['cost_model_mean']:.2f}／"
+        f"差值 {summary['cost_diff_mean']:+.2f}</details>\n"
     )
     top_df = result["top_divergent"].copy()
     if len(top_df):

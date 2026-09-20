@@ -32,7 +32,7 @@ from combine_v2 import pp_geometric_cost
 from hand_span_estimator import estimate_hf, keyboard_px_per_cm
 from midi_note_reader import read_midi_as_notes
 from pianovam_adapter import build_hand_piece, load_models, predict_piece
-from pianovam_comparison_report import _event_from_row
+from pianovam_comparison_report import _event_from_row, pp_reach_cm
 from pianovam_finger_prototype import corners_from_meta, run_finger_detection
 from pig_pipeline import hand_size_factor
 from video_hand_extractor import extract as extract_handskeleton
@@ -125,11 +125,15 @@ def analyze(
             na, nb = events[i - 1], events[i]
             real_cost = pp_geometric_cost(int(df_sorted.loc[i - 1, "real_finger"]), int(df_sorted.loc[i, "real_finger"]), na, nb, hf)
             model_cost = pp_geometric_cost(int(df_sorted.loc[i - 1, "model_finger"]), int(df_sorted.loc[i, "model_finger"]), na, nb, hf)
+            reach_real = pp_reach_cm(int(df_sorted.loc[i - 1, "real_finger"]), int(df_sorted.loc[i, "real_finger"]), na, nb, hf)
+            reach_model = pp_reach_cm(int(df_sorted.loc[i - 1, "model_finger"]), int(df_sorted.loc[i, "model_finger"]), na, nb, hf)
             all_transitions.append({
                 "hand": hand, "onset": df_sorted.loc[i, "onset"], "midi_note": df_sorted.loc[i, "midi_note"],
                 "real_finger": int(df_sorted.loc[i, "real_finger"]), "model_finger": int(df_sorted.loc[i, "model_finger"]),
                 "match": bool(df_sorted.loc[i, "match"]), "cost_real": real_cost, "cost_model": model_cost,
                 "cost_diff": model_cost - real_cost,
+                "reach_real_cm": reach_real, "reach_model_cm": reach_model,
+                "reach_diff_cm": reach_model - reach_real,
             })
     trans = pd.DataFrame(all_transitions)
 
@@ -137,11 +141,17 @@ def analyze(
         summary = {"match_rate": None, "cost_real_mean": None, "cost_model_mean": None, "n_transitions": 0}
         top_divergent = pd.DataFrame()
     else:
+        cost_real_mean = float(trans["cost_real"].mean())
+        cost_diff_mean = float(trans["cost_diff"].mean())
         summary = {
             "match_rate": float(trans["match"].mean()),
-            "cost_real_mean": float(trans["cost_real"].mean()),
+            "cost_real_mean": cost_real_mean,
             "cost_model_mean": float(trans["cost_model"].mean()),
-            "cost_diff_mean": float(trans["cost_diff"].mean()),
+            "cost_diff_mean": cost_diff_mean,
+            "cost_diff_pct": (cost_diff_mean / cost_real_mean * 100) if cost_real_mean else None,
+            "reach_real_cm_mean": float(trans["reach_real_cm"].mean()),
+            "reach_model_cm_mean": float(trans["reach_model_cm"].mean()),
+            "reach_diff_cm_mean": float(trans["reach_diff_cm"].mean()),
             "n_transitions": int(len(trans)),
             "hf_by_hand": hf_by_hand,
         }

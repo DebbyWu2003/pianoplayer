@@ -42,7 +42,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from combine_v2 import pp_geometric_cost
+from combine_v2 import _FREST_BASE, pp_geometric_cost  # noqa: F401 (借 frest 表算純距離用)
 from hand_span_estimator import estimate_hf
 from pig_pipeline import NoteEvent, hand_size_factor
 
@@ -78,6 +78,23 @@ def _event_from_row(row: pd.Series) -> NoteEvent:
     )
 
 
+def pp_reach_cm(fa: int, fb: int, na: NoteEvent, nb: NoteEvent, hf: float) -> float:
+    """給使用者看的直覺版本：跟 `pp_geometric_cost` 用同一套「放鬆手型」假設
+    （按 na 時 fa 指落在 na.key_x，fb 指的放鬆位置是 na.key_x + hf*frest 差），
+    但只回傳移動到 nb 需要的純距離（公分），不像 `pp_geometric_cost` 那樣
+    除以時間、乘上手指力量權重——後者是拿來給模型排序用的抽象「負擔」分數，
+    這裡回傳的是使用者看得懂的物理量：「這一步換指，手指要離開原本放鬆的
+    位置伸/縮幾公分」。
+    """
+    if na.is_chord or nb.is_chord:
+        return 0.0
+    fa_rest, fb_rest = _FREST_BASE[fa], _FREST_BASE[fb]
+    if fa_rest is None or fb_rest is None:
+        return 0.0
+    relaxed_fb = na.key_x + hf * (fb_rest - fa_rest)
+    return abs(nb.key_x - relaxed_fb)
+
+
 def compute_transition_costs(df_hand: pd.DataFrame, hf: float) -> pd.DataFrame:
     """對同一手、依 onset 排序的音符序列，逐步算 real vs model 指法的移動成本。
 
@@ -94,6 +111,8 @@ def compute_transition_costs(df_hand: pd.DataFrame, hf: float) -> pd.DataFrame:
         model_cost = pp_geometric_cost(
             int(df.loc[i - 1, "model_finger"]), int(df.loc[i, "model_finger"]), na, nb, hf
         )
+        reach_real = pp_reach_cm(int(df.loc[i - 1, "real_finger"]), int(df.loc[i, "real_finger"]), na, nb, hf)
+        reach_model = pp_reach_cm(int(df.loc[i - 1, "model_finger"]), int(df.loc[i, "model_finger"]), na, nb, hf)
         rows.append(
             {
                 "record": df.loc[i, "record"],
@@ -108,6 +127,9 @@ def compute_transition_costs(df_hand: pd.DataFrame, hf: float) -> pd.DataFrame:
                 "cost_real": real_cost,
                 "cost_model": model_cost,
                 "cost_diff": model_cost - real_cost,  # 正值＝模型建議比真人彈法更費力
+                "reach_real_cm": reach_real,
+                "reach_model_cm": reach_model,
+                "reach_diff_cm": reach_model - reach_real,  # 正值＝模型建議這一步手指要伸得更遠
             }
         )
     return pd.DataFrame(rows)
@@ -197,6 +219,22 @@ def main() -> None:
     diff_mean = trans["cost_diff"].mean()
     direction = "模型建議平均比真人彈法更費力" if diff_mean > 0 else "模型建議平均比真人彈法更省力"
     print(f"  差值：{diff_mean:+.3f}（{direction}）")
+
+    cost_real_mean = trans["cost_real"].mean()
+    pct_diff = (diff_mean / cost_real_mean * 100) if cost_real_mean else float("nan")
+    print(f"  換算成相對百分比：模型建議平均比真人彈法{'費力' if pct_diff > 0 else '省力'} "
+          f"{abs(pct_diff):.1f}%（相對真人彈法平均負擔的比例，不受無單位分數量表影響）")
+
+    # ------------------------------------------------------------------
+    # 使用者看得懂的版本：手指移動距離（公分，真實物理量，不像上面的移動成本
+    # 有除以時間、乘手指力量權重那些不好解讀的量表問題）
+    # ------------------------------------------------------------------
+    print("\n=== 手指移動距離（公分，越小代表手指離開原本放鬆位置越近、越輕鬆） ===")
+    print(f"  真實彈法：{trans['reach_real_cm'].mean():.2f} cm")
+    print(f"  模型建議：{trans['reach_model_cm'].mean():.2f} cm")
+    reach_diff_mean = trans["reach_diff_cm"].mean()
+    reach_direction = "模型建議平均要伸得更遠" if reach_diff_mean > 0 else "模型建議平均伸得更近、更省力"
+    print(f"  差值：{reach_diff_mean:+.2f} cm（{reach_direction}）")
 
     # ------------------------------------------------------------------
     # 最偏離／最耗費的前 N 個音符（不同指法 + cost_diff 最大，依 |cost_diff| 排序）
