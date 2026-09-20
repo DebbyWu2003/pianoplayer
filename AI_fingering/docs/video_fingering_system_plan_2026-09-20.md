@@ -401,6 +401,24 @@ t 檢定），但方向的穩定性已經比第一版更有說服力。
 `hand_span_estimator.py`／`midi_note_reader.py`／`pipeline.py`／`app.py`
 等檔案，清單見 §13 對應 Phase 的「產出檔案」小節，這裡不重複列。）
 
+**資料夾位置與版本控制狀態（2026-09-20 追加）**：所有原始碼都放在
+`AI_fingering/` 資料夾下（跟先前的 BiLSTM/pitch-difference 研究同一層），
+已於 commit `19bb341`（"Add video-based piano fingering analysis system
+(Phase 0-9)"）進 git，並已 push 到 `experiment/pitch-difference-repro`
+分支。但**下載/產生的資料本身刻意排除在 git 之外**（`AI_fingering/.gitignore`
+新增三條規則），原因是體積太大、且 PianoVAM 是 CC-BY-NC-SA（非商業）授權，
+不適合推上遠端 repo：
+
+| 資料夾 | 大小 | 內容 |
+|---|---:|---|
+| `AI_fingering/pianovam_sample/` | ~877MB | 下載的 PianoVAM 資料集（Video/Audio/MIDI/TSV/Handskeleton/metadata.json）+ 自己產生的校正檔與 `outputs/` 報告 |
+| `AI_fingering/pianovam_sample_ownextract/` | ~7.5MB | 自己測試 `video_hand_extractor.py` 時的輸出，可重新產生 |
+| `AI_fingering/mediapipe_models/` | ~7.5MB | 從 Google 下載的 `hand_landmarker.task` 手部偵測模型檔，可重新下載 |
+
+換句話說，`git clone` 這個 repo 只會拿到程式碼本身，**要重新跑 Phase 0-9
+的任何腳本之前，得先自己重新下載 PianoVAM 樣本、重新下載 MediaPipe
+模型檔，並重新產生校正檔**，這幾個資料夾不會隨 git 一起搬過去。
+
 ## 12. 如果要繼續，從哪裡接手
 
 **Phase 0、1、2、4 都已經有結果，樣本數也從 6 筆擴大到 18 筆驗證過穩定
