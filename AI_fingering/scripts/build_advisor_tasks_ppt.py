@@ -44,7 +44,7 @@ SLIDE_H = Emu(6858000)
 MARGIN_L = Emu(594360)
 NO_GRID_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"
 
-TOTAL_SLIDES = 10
+TOTAL_SLIDES = 11
 
 
 def new_deck() -> Presentation:
@@ -259,8 +259,8 @@ card_w, card_h, gap = Emu(3550000), Emu(2350000), Emu(160000)
 cx = MARGIN_L
 cy = Emu(2000000)
 stats = [
-    ("is_black / interval", "任務1：最重要的特徵",
-     "10 特徵逐一消融，兩手方向一致；其餘5個單次訓練方向不穩定，需多種子驗證"),
+    ("is_black / interval", "任務1：最重要的特徵（多種子驗證）",
+     "兩手一致最重要；duration_log僅右手有幫助、pitch_norm僅左手有害，其餘6組合確認為噪訊"),
     ("35 \u2260 慣例", "任務2：為什麼不是10-fold",
      "PIG：150首曲對應309份標註，35組是避免資料洩漏的設計結果，非機器學習常見預設值"),
     ("+0.24pt / \u22120.53pt", "任務3：資料擴增忠實重現",
@@ -294,30 +294,30 @@ add_table(s, MARGIN_L, Emu(1950000), Emu(11000232), Emu(4150000), headers, rows,
           col_widths=[Emu(500232), Emu(2500000), Emu(3500000), Emu(4500000)],
           header_size=11, body_size=12)
 
-# --- Slide 4: 任務一 - 消融結果 -------------------------------------------
+# --- Slide 4: 任務一 - 消融結果（含多種子驗證後的最終結論） -----------------
 s = blank_slide(prs)
-header_block(s, 3, "任務一 \u00b7 RESULT", "leave-one-feature-out：拿掉哪個特徵傷最重？")
-headers = ["特徵", "RH \u0394", "LH \u0394", "判讀"]
+header_block(s, 3, "任務一 · RESULT", "leave-one-feature-out：多種子驗證後的最終結論")
+headers = ["特徵", "RH", "LH", "判讀（3種子平均±標準差）"]
 rows = [
-    ["is_black", "+2.65%", "+0.54%", "穩健：有幫助"],
-    ["interval", "+1.02%", "+0.46%", "穩健：有幫助"],
-    ["n_in_chord_norm", "\u22120.25%", "+0.03%", "噪訊等級"],
-    ["duration_log", "+0.44%", "\u22122.66%", "不一致，存疑"],
-    ["pitch_norm", "+0.22%", "\u22122.02%", "不一致，存疑"],
-    ["onset_vel_norm", "+0.22%", "\u22120.28%", "不一致，很小"],
-    ["key_x_norm", "+0.16%", "\u22121.80%", "不一致，存疑"],
-    ["ioi_log", "+0.03%", "\u22120.85%", "不一致，RH接近0"],
-    ["chord_nr_norm", "\u22120.19%", "\u22120.96%", "穩健：拿掉更好"],
-    ["is_chord", "\u22120.37%", "\u22120.87%", "穩健：拿掉更好"],
+    ["is_black", "+2.65%", "+0.54%", "穩健：兩手都有幫助"],
+    ["interval", "+1.02%", "+0.46%", "穩健：兩手都有幫助"],
+    ["duration_log", "+0.53%±0.42%", "-0.43%±1.96%", "穩健：僅右手有幫助"],
+    ["pitch_norm", "+0.01%±0.53%", "-1.61%±0.65%", "穩健：僅左手有害"],
+    ["chord_nr_norm", "-0.19%", "-0.96%", "穩健：拿掉更好"],
+    ["is_chord", "-0.37%", "-0.87%", "穩健：拿掉更好"],
+    ["onset_vel_norm", "+0.25%±0.53%", "+0.33%±0.53%", "噪訊（3種子皆跨0）"],
+    ["ioi_log", "+0.00%±0.11%", "+0.03%±0.79%", "噪訊（3種子皆跨0）"],
+    ["key_x_norm", "-0.16%±0.33%", "-0.39%±2.18%", "噪訊（3種子皆跨0）"],
+    ["n_in_chord_norm", "-0.25%", "+0.03%", "噪訊等級"],
 ]
-row_colors = [GOOD, GOOD, MUTED, WARN, WARN, WARN, WARN, WARN, MUTED, MUTED]
+row_colors = [GOOD, GOOD, GOOD, WARN, MUTED, MUTED, FAINT, FAINT, FAINT, MUTED]
 add_table(s, MARGIN_L, Emu(1900000), Emu(11000232), Emu(3550000), headers, rows,
-          col_widths=[Emu(3500232), Emu(2500000), Emu(2500000), Emu(2500000)],
-          header_size=11, body_size=11.5, row_colors=row_colors)
+          col_widths=[Emu(2600232), Emu(2800000), Emu(2800000), Emu(2800000)],
+          header_size=10.5, body_size=11, row_colors=row_colors)
 add_text(s, MARGIN_L, Emu(5580000), Emu(10800000), Emu(800000),
-         "\u26a0 五個標紅的特徵兩手方向相反，很可能是單次訓練的隨機性（沒有多種子取平均）"
-         "造成的雜訊，不是真正的特徵效果——要確認需要每個設定跑3\u20135個種子。",
-         font=F_BODY, size=12, color=WARN, italic=True, line_spacing=1.25)
+         "原本5個「兩手方向不一致」的特徵，補跑2個種子（共3個）後真相大白："
+         "duration_log右手真的有幫助、pitch_norm左手真的有害，其餘3個確定是噪訊。",
+         font=F_BODY, size=12, color=GOOD, italic=True, line_spacing=1.25)
 
 # --- Slide 5: 任務二 - 論文原文 -------------------------------------------
 s = blank_slide(prs)
@@ -380,7 +380,8 @@ header_block(s, 7, "任務三 \u00b7 RESULT", "兩次資料擴增實驗：方法
 headers = ["版本", "標籤來源", "raw GM", "adaptive GM"]
 rows = [
     ["augment_data.py（09-14）", "PianoPlayer規則引擎（~44%準確率）", "\u22120.4~1.3pt（4種組合全負）", "\u2014"],
-    ["augment_data_markov.py（本次）", "PIG真實標註統計取樣（忠實重現）", "+0.24pt", "\u22120.53pt"],
+    ["augment_data_markov.py（PdF，有篩選）", "PIG真實標註統計取樣（忠實重現）", "+0.24pt", "−0.53pt"],
+    ["augment_data_markov.py（PdF_WT，論文情境）", "同上，套用在含學習式轉移層的模型上", "−0.03pt", "+0.30pt"],
 ]
 add_table(s, MARGIN_L, Emu(1950000), Emu(11000232), Emu(1500000), headers, rows,
           col_widths=[Emu(3200232), Emu(4300000), Emu(1800000), Emu(1700000)],
@@ -411,25 +412,44 @@ add_bullets(s, MARGIN_L, Emu(2750000), Emu(10800000), Emu(2600000), [
     "疊加擴增集；這次是在沒有WT層的陽春PdF變體上測試，情境不完全對等。",
 ], size=13.5)
 
+# --- Slide 9b: 任務三 - 四項追加實驗 ----------------------------------------
+s = blank_slide(prs)
+header_block(s, 9, "任務三 · 追加實驗 · FOLLOW-UP", "四個方向都做了，答案更完整")
+headers = ["追加實驗", "結果", "結論"]
+rows = [
+    ["(a) 套用在10維特徵baseline上", "66.44% → 65.62% (-0.82pt)", "負面：對本專案主力模型沒幫助"],
+    ["(b) 拿掉5%頻率篩選門檻", "adaptive -0.53pt → -0.30pt", "部分支持：篩選確實是原因之一"],
+    ["(c) 在PdF_WT(含轉移層)上測試", "+IFR HARD: 65.99% → 66.29%", "正面：+0.30pt，最貼近論文情境"],
+    ["(d) 人工抽查合成序列", "0/39大跳；八度配1-5指等", "生成品質正常，不是adaptive變差的主因"],
+]
+add_table(s, MARGIN_L, Emu(1900000), Emu(11000232), Emu(2600000), headers, rows,
+          col_widths=[Emu(3500232), Emu(3300000), Emu(4200000)],
+          header_size=10.5, body_size=11, first_col_bold=False)
+add_card(s, MARGIN_L, Emu(4750000), Emu(11000232), Emu(1650000))
+add_text(s, MARGIN_L + Emu(228600), Emu(4930000), Emu(10500000), Emu(1300000),
+         "最重要的發現：擴增效果高度依賴模型架構——套用在簡化的PdF或本專案主力"
+         "10維特徵模型上是負面或中性的，但在最貼近論文原始情境（含學習式方向轉移層）"
+         "的PdF_WT上，忠實重現的方法確實帶來正向效果，且遠勝先前PianoPlayer標註版本。",
+         font=F_BODY, size=13, bold=True, color=DARK, line_spacing=1.32)
+
 # --- Slide 10: 結論 --------------------------------------------------------
 s = blank_slide(prs)
-header_block(s, 9, "結論 \u00b7 CONCLUSION", "三個任務的答案，跟建議後續")
+header_block(s, 10, "結論 \u00b7 CONCLUSION", "三個任務的答案，跟建議後續")
 headers = ["任務", "狀態", "一句話結論"]
 rows = [
-    ["1. 特徵消融", "\u2705 完成", "is_black、interval兩手一致最重要；5個特徵需多種子重跑才能下定論"],
+    ["1. 特徵消融", "✅ 完成", "is_black、interval兩手一致最重要；duration_log/pitch_norm各自單手穩健，其餘為噪訊"],
     ["2. 35-fold溯源", "\u2705 完成", "PIG結構決定，非慣例；協定本身比固定切分寬鬆(+2~3pt)"],
-    ["3. 擴增重現", "\u2705 完成", "raw方向轉正(+0.24pt)，adaptive反降(\u22120.53pt)，優於先前失敗版本"],
+    ["3. 擴增重現", "✅ 完成", "套用主力模型是負的(−0.82pt)；PdF_WT(含轉移層)上是正的(+0.30pt)，效果依模型架構而定"],
 ]
 add_table(s, MARGIN_L, Emu(1900000), Emu(11000232), Emu(1750000), headers, rows,
           col_widths=[Emu(2200232), Emu(1300000), Emu(7500000)],
           header_size=10.5, body_size=11.5, first_col_bold=False)
 add_card(s, MARGIN_L, Emu(3950000), Emu(11000232), Emu(2100000))
-add_text(s, MARGIN_L + Emu(228600), Emu(4130000), Emu(10500000), Emu(1750000),
-         "建議後續：\n"
-         "\u2014 任務1：5個方向不一致的特徵，各用3~5個種子重跑取平均，排除訓練雜訊。\n"
-         "\u2014 任務3：(a) 放寬或拿掉5%頻率篩選門檻，看adaptive GM會不會回升；"
-         "(b) 在PdF_WT（含學習式轉移層，更貼近論文原始測試情境）上重做一次對照。",
-         font=F_BODY, size=13.5, bold=False, color=DARK, line_spacing=1.35)
+add_bullets(s, MARGIN_L + Emu(228600), Emu(4130000), Emu(10500000), Emu(1750000), [
+    "三個任務都已有明確答案，含4項追加實驗。若還想繼續深挖（非必要）：",
+    "把pitch_norm從左手模型正式移除，看實際部署的GM會不會提升。",
+    "資料擴增在PdF_WT上出現正效果，可疊加(b)無篩選+(c)PdF_WT一起測試，看兩個正向因子加總效果會不會更明顯。",
+], size=13, gap=Pt(6), color=DARK, bullet_color=GOLD)
 
 
 for s in prs.slides:

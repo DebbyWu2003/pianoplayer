@@ -117,7 +117,10 @@ folder_path = os.environ.get(
 )
 AUGMENT = "aug" in sys.argv[1:]
 AUGMENT_MARKOV = "aug_markov" in sys.argv[1:]
-_aug_suffix = "_aug" if AUGMENT else ("_aug_markov" if AUGMENT_MARKOV else "")
+AUGMENT_MARKOV_NOFILTER = "aug_markov_nofilter" in sys.argv[1:]  # 2026-09-23：關閉論文的「頻率>5%」篩選
+_aug_suffix = ("_aug" if AUGMENT else
+               ("_aug_markov_nofilter" if AUGMENT_MARKOV_NOFILTER else
+                ("_aug_markov" if AUGMENT_MARKOV else "")))
 
 checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_pitch_difference" + _aug_suffix)
 output_dir = os.path.join(os.getcwd(), "outputs_pitch_difference" + _aug_suffix)
@@ -444,7 +447,9 @@ for fp in all_files:
                 test_files_map[comp].append(fp)
                 break
 train_files, val_files = split_train_val_by_piece(train_files_all, val_ratio=VAL_RATIO, seed=VAL_SEED)
-_aug_label = "規則式(自製)" if AUGMENT else ("論文式(忠實重現)" if AUGMENT_MARKOV else "無")
+_aug_label = ("規則式(自製)" if AUGMENT else
+              ("論文式(忠實重現,無篩選)" if AUGMENT_MARKOV_NOFILTER else
+               ("論文式(忠實重現)" if AUGMENT_MARKOV else "無")))
 print(f"訓練曲檔 {len(train_files)} | 驗證曲檔 {len(val_files)} | 變體 {selected} | 資料擴增 {_aug_label}")
 print("基準線（bilstm_new.py 全曲 BiLSTM，10 維特徵）：加權平均 GM 約 65.6~66.4%（見 docs/model_comparison_2026-07-31.md）")
 
@@ -467,10 +472,12 @@ for name in selected:
             print(f"  + 規則式資料擴增：{len(aug_pieces)} 首合成曲目"
                   f"（音階/琶音/和弦，PianoPlayer 規則標註，只加進訓練集）")
             base_train = base_train + aug_pieces
-        elif AUGMENT_MARKOV:
+        elif AUGMENT_MARKOV or AUGMENT_MARKOV_NOFILTER:
             import augment_data_markov
-            aug_pieces = augment_data_markov.build_augmentation_pieces(side, base_train)
-            print(f"  + 論文式資料擴增（忠實重現 Guan & Zhao 2022 附錄的馬可夫鏈統計取樣）："
+            min_freq = 0.0 if AUGMENT_MARKOV_NOFILTER else augment_data_markov.MIN_COND_FREQ
+            aug_pieces = augment_data_markov.build_augmentation_pieces(side, base_train, min_freq=min_freq)
+            filt_desc = "關閉頻率篩選，保留完整轉移分布" if AUGMENT_MARKOV_NOFILTER else "頻率>5%才保留"
+            print(f"  + 論文式資料擴增（忠實重現 Guan & Zhao 2022 附錄的馬可夫鏈統計取樣，{filt_desc}）："
                   f"{len(aug_pieces)} 首合成曲目，從真實 PIG 訓練集統計指法轉移頻率分佈後生成，"
                   f"只加進訓練集")
             base_train = base_train + aug_pieces

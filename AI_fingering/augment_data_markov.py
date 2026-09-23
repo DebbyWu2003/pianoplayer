@@ -99,7 +99,12 @@ class TransitionStats:
 
     def filter_min_freq(self, min_freq: float = MIN_COND_FREQ) -> None:
         """只保留同一個 (prev_finger, type) 條件分布裡頻率 >min_freq 的轉移，
-        對應論文「頻率 >5% 才納入統計」。"""
+        對應論文「頻率 >5% 才納入統計」。min_freq=0 時關閉篩選（保留完整分布，
+        含罕見轉移）——2026-09-23 補充實驗：懷疑 adaptive GM 下降是這個篩選
+        把合成資料的轉移分布過度集中在常見模式、扭曲了解碼先驗，用這個參數
+        驗證拿掉篩選會不會改善。"""
+        if min_freq <= 0:
+            return
         for key, counter in list(self.detail_dist.items()):
             total = sum(counter.values())
             if total == 0:
@@ -108,7 +113,7 @@ class TransitionStats:
             self.detail_dist[key] = kept if kept else counter  # 全被濾掉就保留原始，避免整組空掉
 
 
-def fit_transition_stats(pieces: list[PieceData]) -> TransitionStats:
+def fit_transition_stats(pieces: list[PieceData], min_freq: float = MIN_COND_FREQ) -> TransitionStats:
     """從真實 PIG 訓練資料（單手）統計指法轉移頻率分佈。"""
     stats = TransitionStats()
     for piece in pieces:
@@ -130,7 +135,7 @@ def fit_transition_stats(pieces: list[PieceData]) -> TransitionStats:
             stats.detail_dist[(prev_f, note_type)][(cur_f, pitch_diff)] += 1
             stats.detail_dist_by_type[note_type][(cur_f, pitch_diff)] += 1
 
-    stats.filter_min_freq()
+    stats.filter_min_freq(min_freq)
     return stats
 
 
@@ -233,14 +238,16 @@ def build_augmentation_pieces(
     n_sequences: int = N_SEQUENCES,
     seq_len_range: tuple[int, int] = SEQ_LEN_RANGE,
     seed: int = 42,
+    min_freq: float = MIN_COND_FREQ,
 ) -> list[PieceData]:
     """回傳合成訓練曲目列表（單手），供直接併入訓練集（併入方式與
     `augment_data.build_augmentation_pieces` 相同：`base_train = base_train + aug_pieces`）。
 
     `real_train_pieces`：該手、只用訓練集（piece 31-150，不含 val/test）算出來的
     PieceData 列表，拿來統計轉移頻率分佈——不能傳全部資料，否則會洩漏 val/test。
+    `min_freq`：見 `TransitionStats.filter_min_freq`，傳 0 關閉論文的「頻率>5%」篩選。
     """
-    stats = fit_transition_stats(real_train_pieces)
+    stats = fit_transition_stats(real_train_pieces, min_freq)
     rng = random.Random(seed if hand_side == "right" else seed + 1)  # 左右手用不同種子，序列不重複
 
     pieces: list[PieceData] = []
@@ -250,6 +257,48 @@ def build_augmentation_pieces(
         _next_piece_id[0] += 1
         pieces.append(_groups_to_piece(groups, _next_piece_id[0], f"{hand_side}:{i}"))
     return pieces
+
+
+def to_engineered_feature_pieces(
+    pieces: list[PieceData], default_velocity: float = 64.0,
+) -> list[PieceData]:
+    """把 `build_augmentation_pieces` 產生的合成 PieceData（events/y 有效，X 只是
+    zeros佔位）轉成 `bilstm_new.py` 需要的真正10維工程特徵（`pig_pipeline.
+    build_note_features`）。
+
+    背景：這支模組原本只給 `pitch_difference.py` 用——那邊的 `to_pdf_pieces()`
+    只讀 events/y 重建 pitch-difference 輸入，從來不讀 X，所以 X 放 zeros 佔位
+    沒問題。但 `bilstm_new.py`（本專案真正的10維特徵baseline）直接吃
+    `collect_piece_sequences()` 算好的 X，沒有這種「事後重建」的步驟——如果直接
+    把zeros佔位的合成PieceData塞進去，`Masking(mask_value=0.0)`會把這些全零的
+    時間步當成padding整批跳過，等於合成資料完全不會被學到，實驗會靜默失敗
+    （看起來像「沒差」，實際上是「根本沒吃到」）。這支函式補上這一步轉換。
+
+    已知簡化：合成音符沒有真實的彈奏力度，這裡指定一個固定中等力度
+    （64/127，MIDI velocity的中點）代表「正常力度」——生成演算法本身不建力度
+    模型，論文附錄也沒提到要不要連力度一起生成，這是必要但影響很小的簡化
+    （`onset_vel_norm`在完整消融裡對兩手影響都不大，見特徵消融報告）。
+    """
+    import pandas as pd
+
+    from pig_pipeline import build_note_features
+
+    out: list[PieceData] = []
+    for p in pieces:
+        df = pd.DataFrame({
+            "temp_midi": [e.midi for e in p.events],
+            "onset_time": [e.onset for e in p.events],
+            "duration": [e.duration for e in p.events],
+            "is_black": [e.is_black for e in p.events],
+            "key_x": [e.key_x for e in p.events],
+            "is_chord": [e.is_chord for e in p.events],
+            "chord_nr": [e.chord_nr for e in p.events],
+            "n_in_chord": [e.n_in_chord for e in p.events],
+            "onset_vel": [default_velocity] * len(p.events),
+        })
+        X = build_note_features(df)
+        out.append(PieceData(file_path=p.file_path, piece_id=p.piece_id, X=X, y=p.y, events=p.events))
+    return out
 
 
 if __name__ == "__main__":

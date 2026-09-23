@@ -36,8 +36,14 @@ folder_path = os.environ.get(
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                  "PianoFingeringDataset_v1.2", "PianoFingeringDataset_v1.2", "FingeringFiles"),
 )
-checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_hybrid")
-output_dir = os.path.join(os.getcwd(), "outputs_bilstm_hybrid")
+AUGMENT_MARKOV = "aug_markov" in sys.argv[1:]  # 2026-09-23：套用忠實重現的論文式資料擴增
+_aug_suffix = "_aug_markov" if AUGMENT_MARKOV else ""
+
+# ⚠️ 一般執行（無 aug_markov）一定要維持寫到 checkpoints_bilstm_hybrid/，這是
+# 影片指法分析系統（pianovam_adapter.py 等）實際載入的 checkpoint 路徑，不能
+# 被這裡的實驗版本覆蓋掉——這也是為什麼要在 aug_markov 時另外存到獨立目錄。
+checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_bilstm_hybrid" + _aug_suffix)
+output_dir = os.path.join(os.getcwd(), "outputs_bilstm_hybrid" + _aug_suffix)
 os.makedirs(checkpoint_dir, exist_ok=True)
 os.makedirs(output_dir, exist_ok=True)
 
@@ -131,6 +137,14 @@ for hand_name, hand_cfg in hand_map.items():
     if not train_pieces:
         print(f"警告: {hand_name} 訓練資料不足，略過。")
         continue
+
+    if AUGMENT_MARKOV:
+        import augment_data_markov
+        aug_raw = augment_data_markov.build_augmentation_pieces(hand_side, train_pieces)
+        aug_pieces = augment_data_markov.to_engineered_feature_pieces(aug_raw)
+        print(f"  + 論文式資料擴增（忠實重現，套用在10維特徵baseline上）："
+              f"{len(aug_pieces)} 首合成曲目，已轉換成10維工程特徵，只加進訓練集")
+        train_pieces = train_pieces + aug_pieces
 
     train_notes = sum(len(p.y) for p in train_pieces)
     val_notes = sum(len(p.y) for p in val_pieces)
