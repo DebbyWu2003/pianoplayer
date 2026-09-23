@@ -35,7 +35,16 @@ adaptive  疊論文 IFR / Table 1 規則的 hybrid Viterbi（`ifr_rules`），�
 音階／琶音／和弦練習曲（PianoPlayer 規則引擎標註指法），對應
 `pitch_difference_model_analysis_2026-09-10.md` §7 建議 1／論文差異點 3 的
 擴增集部分。val/test 集不變，仍只用真實 PIG 資料，避免評測失真。輸出目錄另存
-`outputs_pitch_difference_aug/`，不覆蓋既有（無擴增）結果。
+`outputs_pitch_difference_aug/`，不覆蓋既有（無擴增）結果。**結果是負的
+（GM 掉 0.4~1.3pt），懷疑是 PianoPlayer 標籤品質不佳所致，見下方 aug_markov。**
+
+論文式資料擴增（2026-09-23 補，忠實重現版）
+------------------------------------------
+加 "aug_markov" 參數時，改用 `augment_data_markov.py`——直接從 PIG **訓練集**
+統計指法轉移頻率分佈（依論文附錄描述：分上行/下行/和弦，頻率>5%才保留），
+建轉移機率表後取樣生成 50 段合成序列，是論文方法的忠實重現（"aug" 用的是
+本專案自己設計、跟論文不同的音階/琶音生成法）。輸出目錄另存
+`outputs_pitch_difference_aug_markov/`。"aug" 跟 "aug_markov" 互斥，不要同時給。
 
 論文公式 (1) 的重建
 -------------------
@@ -51,7 +60,8 @@ adaptive  疊論文 IFR / Table 1 規則的 hybrid Viterbi（`ifr_rules`），�
   python pitch_difference.py                # 兩個變體都跑
   python pitch_difference.py PdF             # 只跑 PdF
   python pitch_difference.py PdF_WT
-  python pitch_difference.py PdF_WT aug      # 加規則式資料擴增（訓練集才加）
+  python pitch_difference.py PdF_WT aug      # 加規則式資料擴增（本專案自製版，訓練集才加）
+  python pitch_difference.py PdF aug_markov  # 加論文式資料擴增（忠實重現版，訓練集才加）
 
 不修改任何既有檔案。`checkpoints_pitch_difference/` 與 `outputs_pitch_difference/`
 已被 `.gitignore` 的 `checkpoints_*` / `outputs_*` 規則涵蓋。
@@ -106,9 +116,11 @@ folder_path = os.environ.get(
     ),
 )
 AUGMENT = "aug" in sys.argv[1:]
+AUGMENT_MARKOV = "aug_markov" in sys.argv[1:]
+_aug_suffix = "_aug" if AUGMENT else ("_aug_markov" if AUGMENT_MARKOV else "")
 
-checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_pitch_difference" + ("_aug" if AUGMENT else ""))
-output_dir = os.path.join(os.getcwd(), "outputs_pitch_difference" + ("_aug" if AUGMENT else ""))
+checkpoint_dir = os.path.join(os.getcwd(), "checkpoints_pitch_difference" + _aug_suffix)
+output_dir = os.path.join(os.getcwd(), "outputs_pitch_difference" + _aug_suffix)
 os.makedirs(checkpoint_dir, exist_ok=True)
 os.makedirs(output_dir, exist_ok=True)
 
@@ -432,7 +444,8 @@ for fp in all_files:
                 test_files_map[comp].append(fp)
                 break
 train_files, val_files = split_train_val_by_piece(train_files_all, val_ratio=VAL_RATIO, seed=VAL_SEED)
-print(f"訓練曲檔 {len(train_files)} | 驗證曲檔 {len(val_files)} | 變體 {selected} | 資料擴增 {AUGMENT}")
+_aug_label = "規則式(自製)" if AUGMENT else ("論文式(忠實重現)" if AUGMENT_MARKOV else "無")
+print(f"訓練曲檔 {len(train_files)} | 驗證曲檔 {len(val_files)} | 變體 {selected} | 資料擴增 {_aug_label}")
 print("基準線（bilstm_new.py 全曲 BiLSTM，10 維特徵）：加權平均 GM 約 65.6~66.4%（見 docs/model_comparison_2026-07-31.md）")
 
 rows: list[dict] = []
@@ -453,6 +466,13 @@ for name in selected:
             aug_pieces = augment_data.build_augmentation_pieces(side)
             print(f"  + 規則式資料擴增：{len(aug_pieces)} 首合成曲目"
                   f"（音階/琶音/和弦，PianoPlayer 規則標註，只加進訓練集）")
+            base_train = base_train + aug_pieces
+        elif AUGMENT_MARKOV:
+            import augment_data_markov
+            aug_pieces = augment_data_markov.build_augmentation_pieces(side, base_train)
+            print(f"  + 論文式資料擴增（忠實重現 Guan & Zhao 2022 附錄的馬可夫鏈統計取樣）："
+                  f"{len(aug_pieces)} 首合成曲目，從真實 PIG 訓練集統計指法轉移頻率分佈後生成，"
+                  f"只加進訓練集")
             base_train = base_train + aug_pieces
 
         vocab = build_pdf_vocab([pitch_difference_sequence(p.events) for p in base_train])
@@ -567,4 +587,4 @@ for name in selected:
         wgm = float((sub["gm"] * sub["samples"]).sum() / sub["samples"].sum())
         print(f"  {mdl:>7s} [{dec:>16s}] : {wgm:.4%}  (n={int(sub['samples'].sum())})")
 
-print("\n完成。結果 CSV 見 outputs_pitch_difference/。")
+print(f"\n完成。結果 CSV 見 {output_dir}/。")
