@@ -28,14 +28,17 @@ import tempfile
 import numpy as np
 import pandas as pd
 
+from audio_midi_align import estimate_offset_seconds
 from combine_v2 import pp_geometric_cost
 from hand_span_estimator import estimate_hf, keyboard_px_per_cm
+from key_grid_refine import refine_calibration_for_frame
 from midi_note_reader import read_midi_as_notes
 from pianovam_adapter import build_hand_piece, load_models, predict_piece
 from pianovam_comparison_report import _event_from_row, pp_reach_cm
 from pianovam_finger_prototype import corners_from_meta, run_finger_detection
 from pig_pipeline import hand_size_factor
 from video_hand_extractor import extract as extract_handskeleton
+from visualize_key_grid import find_first_usable_frame
 
 VIDEO_W, VIDEO_H = 1920, 1080  # 假設輸入影片跟 PianoVAM 一樣是 1920x1080；
 # 非此解析度時，Phase 2/8 的正規化座標運算不受影響（MediaPipe 輸出本來就是
@@ -54,33 +57,84 @@ def analyze(
     min_confidence: float = 0.8,
     top_n: int = 15,
     work_dir: str | None = None,
+    auto_align_audio: bool = True,
+    align_search_window_s: float = 20.0,
+    auto_refine_keyboard: bool = True,
 ) -> dict:
     """跑完整管線，回傳一個 dict：
       summary: 整體符合率、平均成本等摘要數字
       detail: 逐音符明細 DataFrame
       transitions: 逐轉移比對 DataFrame（含負擔差）
       top_divergent: 負擔差最大的前 N 個轉移
+      audio_align: 影片音軌 ↔ MIDI 自動對時的結果（offset_seconds/confidence/
+                   error，見 `audio_midi_align.estimate_offset_seconds`）
+      key_grid_refine: 鍵盤幾何自動修正的結果（degree/cv_error/
+                   n_black_keys_detected/error，見 `key_grid_refine.
+                   refine_calibration_for_frame`）
+
+    `auto_align_audio=True`（預設）時，會先用影片音軌跟 MIDI 做 cross-
+    correlation 估計兩者的時間差，把 MIDI 的時間戳位移過去再繼續跑——使用者
+    不用再自己剪片剪到同一個起始點。影片沒有音軌或偵測失敗時自動退回
+    offset=0（維持原來「假設兩者已經對好」的行為），細節寫在 `audio_align`
+    裡讓呼叫端（例如 Gradio app）可以顯示給使用者判斷要不要相信這次對齊。
+
+    `auto_refine_keyboard=True`（預設）時，會從校正影格自動偵測真實黑鍵
+    像素位置，擬合一條修正曲線校正「4 角點 + 理想等距模型」的系統性偏差
+    （驗證結果見 `validate_key_grid_refine.py`：獨立驗證集上平均誤差降低
+    36~54%）。黑鍵被擋住偵測不到時自動退回原本的理論模型，不會讓結果
+    變差，細節寫在 `key_grid_refine` 裡。
     """
     work_dir = work_dir or tempfile.mkdtemp(prefix="pianofinger_")
     os.makedirs(work_dir, exist_ok=True)
 
-    print("[1/5] 讀取 MIDI 音符 ...")
+    print("[1/7] 讀取 MIDI 音符 ...")
     notes = read_midi_as_notes(midi_path)
     print(f"      共 {len(notes)} 個音符")
 
-    print("[2/5] 對影片跑 MediaPipe Hands 抽取手部關鍵點 ...")
+    print("[2/7] 對齊影片音軌跟 MIDI 的時間軸 ...")
+    audio_align: dict = {"offset_seconds": 0.0, "confidence": 0.0}
+    if auto_align_audio:
+        audio_align = estimate_offset_seconds(video_path, midi_path, search_window_s=align_search_window_s)
+        if audio_align.get("error"):
+            print(f"      對齊失敗，沿用 0 秒時間差：{audio_align['error']}")
+        else:
+            offset = audio_align["offset_seconds"]
+            print(f"      偵測到時間差 {offset:+.3f} 秒（信心分數 {audio_align['confidence']:.1f}），已套用到 MIDI 時間戳")
+            notes = notes.copy()
+            for col in ("onset", "key_offset", "frame_offset"):
+                notes[col] = notes[col] + offset
+
+    print("[3/7] 自動修正鍵盤幾何（用偵測到的真實黑鍵位置校正理論模型）...")
+    corners_px = corners_from_meta(calibration)
+    key_grid_refine: dict = {"refined_key_x_ratio": None, "error": "auto_refine_keyboard=False，未嘗試"}
+    key_x_ratio_to_use = None
+    if auto_refine_keyboard:
+        calib_frame = find_first_usable_frame(video_path)
+        key_grid_refine = refine_calibration_for_frame(calib_frame, corners_px)
+        if key_grid_refine.get("error"):
+            print(f"      修正失敗，沿用理論模型：{key_grid_refine['error']}")
+        else:
+            key_x_ratio_to_use = key_grid_refine["refined_key_x_ratio"]
+            print(f"      偵測到 {key_grid_refine['n_black_keys_detected']}/36 個黑鍵、"
+                  f"{key_grid_refine['n_white_boundaries_used']}/51 個可信白鍵邊界，"
+                  f"修正曲線次數 {key_grid_refine['degree']}，held-out 誤差 "
+                  f"{key_grid_refine['cv_error'] / (1 / 51):.3f} 個琴鍵寬")
+
+    print("[4/7] 對影片跑 MediaPipe Hands 抽取手部關鍵點 ...")
     hs_path = os.path.join(work_dir, "handskeleton.json")
     extract_handskeleton(video_path, hs_path)
     import json
     with open(hs_path, encoding="utf-8") as f:
         hs = json.load(f)
 
-    print("[3/5] 判斷每個音符的左右手與指法 ...")
-    corners_px = corners_from_meta(calibration)
-    detail = run_finger_detection(notes, hs, corners_px, strong_threshold=min_confidence, swap_hands=False)
+    print("[5/7] 判斷每個音符的左右手與指法 ...")
+    detail = run_finger_detection(
+        notes, hs, corners_px, strong_threshold=min_confidence, swap_hands=False,
+        key_x_ratio=key_x_ratio_to_use,
+    )
     detail["velocity"] = notes["velocity"].values
 
-    print("[4/5] 載入模型、推論建議指法 ...")
+    print("[6/7] 載入模型、推論建議指法 ...")
     models = load_models(checkpoint_dir)
     detail_valid = detail[detail["hand"].notna()].copy()
     detail_rows = []
@@ -101,7 +155,7 @@ def analyze(
             })
     detail_df = pd.DataFrame(detail_rows)
 
-    print("[5/5] 算負擔差、產生報告 ...")
+    print("[7/7] 算負擔差、產生報告 ...")
     if hand_size_mode == "auto":
         hf_by_hand = {}
         for hand in ("Left", "Right"):
@@ -165,6 +219,8 @@ def analyze(
         "transitions": trans,
         "top_divergent": top_divergent,
         "work_dir": work_dir,
+        "audio_align": audio_align,
+        "key_grid_refine": key_grid_refine,
     }
 
 

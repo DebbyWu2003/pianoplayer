@@ -234,12 +234,18 @@ def corners_from_meta(meta: dict) -> np.ndarray:
 def run_finger_detection(
     notes: pd.DataFrame, hs: dict, corners_px: np.ndarray, *,
     strong_threshold: float = 0.8, swap_hands: bool = True, limit: int = 0,
-    progress_every: int = 500,
+    progress_every: int = 500, key_x_ratio: dict[int, float] | None = None,
 ) -> pd.DataFrame:
     """Phase 9 用的可重用版本：`main()`／`pipeline.py` 都呼叫這支，不重複邏輯。
     `notes` 只需要 `note`/`onset`/`key_offset` 三欄（跟 PianoVAM TSV 或
     `midi_note_reader.read_midi_as_notes` 的輸出格式相容）。
+
+    `key_x_ratio`：不傳時用模組預設的理論模型 `KEY_X_RATIO`；傳入時用呼叫端
+    提供的表（例如 `key_grid_refine.refine_calibration_for_frame` 用自動
+    偵測到的黑鍵位置修正過的版本），讓每次錄音可以用自己校正過的鍵位，不是
+    全部錄音共用同一份理論座標。
     """
+    key_x_ratio = key_x_ratio if key_x_ratio is not None else KEY_X_RATIO
     canonical = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=np.float64)
     H = compute_homography(corners_px, canonical)
 
@@ -247,7 +253,7 @@ def run_finger_detection(
     subset = notes if limit <= 0 else notes.iloc[:limit]
     for i, row in subset.iterrows():
         note = int(row["note"])
-        target_ratio = KEY_X_RATIO[note]
+        target_ratio = key_x_ratio[note]
         hand, finger, conf, n_frames = detect_hand_finger_for_note(
             row["onset"], row["key_offset"], target_ratio, hs, H, swap_hands=swap_hands,
         )
