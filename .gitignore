@@ -12,3 +12,5 @@ scores/.mscbackup/
 .claude/
 skills-lock.json
 PianoFingeringDataset_v1.2/
+
+AI_fingering/key_grid_check/
