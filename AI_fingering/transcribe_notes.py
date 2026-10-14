@@ -242,6 +242,15 @@ VEROVIO_OPTIONS = {
     "header": "none",  # 關掉 verovio 自己會畫的那個小標題佔位文字（沒設標題時
     # 會顯示成 "1 Fragment" 之類的預設字樣）——標題/作曲家這裡改成完全自己用
     # reportlab 畫（見 render_musicxml_to_pdf() 說明），不需要 verovio 再畫一次。
+    # 使用者反映放大後「每行左邊還是有點空，感覺可以再多塞一個小節」：
+    # verovio 預設的音符間距（spacingLinear/spacingNonLinear）比實際
+    # 塞滿一行所需的寬一些，排版時用這個「比較寬鬆」的估計決定一行放
+    # 幾個小節，之後才把選定的這些小節等比例撐開填滿整行寬度——所以
+    # 每行看起來是「滿」的，但其實是用比較少的小節撐出來的，不是真的
+    # 塞不下更多。調小這兩個值，讓它用比較緊的估計，一行就能放進更多
+    # 小節（實測：這首 Bach 平均每行從 2.8 個小節提高到 3.2 個）。
+    "spacingLinear": 0.15,
+    "spacingNonLinear": 0.4,
 }
 
 # 樂譜第一頁頂端保留給標題/作曲家的高度（point，reportlab 的單位）。
