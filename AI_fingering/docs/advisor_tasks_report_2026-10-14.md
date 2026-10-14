@@ -353,14 +353,53 @@ Debussy 月光仍落在初級（Phase 1 已記錄的已知限制，不是分級�
 **產出檔案**：`AI_fingering/piece_tiers.py`、
 `AI_fingering/piece_tiers.csv`（150 首曲子的分級結果）。
 
-### Phase 3：練習內容——輸出標好指法的樂譜
+### Phase 3：練習內容 — 🟡 選項 B（piano-roll 練習畫面）已完成，選項 A（正式樂譜）待做
 
-使用者選一首曲子後，系統用 `AI_fingering/infer_fingering.py`（**已經
-做好、現成可用，不用新寫**）算出 AI 建議指法，透過
-`pianoplayer.core.write_annotated_output`（底層是
-`pianoplayer/musicxml_io.py` 的 `annotate_part_with_fingering()`）輸出
-一份標好指法數字的樂譜（標準 MusicXML，MuseScore 等軟體可以直接開/
-列印），使用者照著這份樂譜在自己鋼琴上練習。
+**規劃時沒發現的落差**：原本設想直接用 `infer_fingering.py` 輸出標好
+指法的 MusicXML 樂譜，但實際查證發現 `infer_fingering.py` 只有在輸入
+**本身就是樂譜格式**（MusicXML/MuseScore）時才會輸出真正的樂譜；輸入
+是 PIG `.txt`（我們 Phase 1/2 分級用的 150 首曲子的格式）時，因為沒有
+五線譜版面/記譜資訊，輸出會自動降級成純文字檔，不是真正的樂譜。PIG
+資料集本身也沒附 MusicXML，`ScorePDF/` 只有 PDF 掃描檔。
+
+跟使用者討論後比較兩個解法：**選項 A** 自己把音符資料轉譜成正式
+MusicXML（可以用 `music21` 之類的函式庫，同時能解決「app.py 對任意
+使用者演奏輸出樂譜」這個已記錄的未來項目，一次解決兩個任務，但工程量
+較大）；**選項 B** 不產生正式樂譜，改用類似 Synthesia 的 piano-roll
+練習畫面（時間軸×鍵盤位置的色塊圖）。決定**先做選項 B 的能動版本，
+選項 A 之後再做**。
+
+**選項 B 做法**（`piece_practice_view.py`）：
+1. 重用 `pianoplayer.core.load_note_sequences`（跟 `infer_fingering.py`
+   同一套）讀任意支援格式的音符序列。
+2. 重用 `infer_fingering.annotate_hand_with_model`（訓練好的 BiLSTM +
+   hybrid 解碼，完全不用新寫）幫每個音算 AI 建議指法。
+3. 新寫的部分：用 matplotlib 畫 piano roll，x 軸時間、y 軸鍵盤位置，
+   色塊分左右手，標上指法數字。
+
+**實測踩到兩個坑**：
+1. `infer_fingering.py` 預設指向的 checkpoint 目錄
+   `checkpoints_bilstm_hybrid_only/` 在這台機器上**不存在**（只有
+   `checkpoints_bilstm_hybrid/` 這個已驗證 69.04% GM 的正式 production
+   checkpoint），推測是這個變體從沒在這台機器訓練過，也沒有隨 repo 發布
+   （`checkpoints_*/` 整個被 gitignore）。這次在 `piece_practice_view.py`
+   裡把路徑導去現有的 `checkpoints_bilstm_hybrid/`，**沒有動
+   `infer_fingering.py` 本身的預設值**——這代表 `infer_fingering.py`
+   目前在全新環境下可能無法直接使用，是否要修正它的預設路徑，留給使用者
+   決定（可能有意圖用不同變體，不確定是否該貿然改掉）。
+2. `INote.x`（鍵盤水平位置）只有從 MusicXML 讀譜時才會算好，PIG `.txt`
+   的 reader（`reader_PIG`）完全沒設定這個欄位，預設值 0.0——第一版
+   畫出來所有音符疊在同一個 y 位置，看不出音高。改成自己用
+   `pianoplayer.models.keypos_midi(note)` 從 MIDI 音高現算鍵盤位置，
+   不依賴 `note.x`，修正後圖正常（右手集中高音域、左手集中低音域）。
+
+**驗證**：在 Mozart K545（piece 17，初級）跟 Liszt 鐘（piece 106，
+高級）上都跑過，圖形正確、沒有崩潰。
+
+**產出檔案**：`AI_fingering/piece_practice_view.py`。
+
+**選項 A（正式樂譜轉譜）：尚未開始**，留到之後，做的時候會一併處理
+「app.py 對任意使用者演奏輸出樂譜」這個未來項目。
 
 ### Phase 4：過關判定——完整做法（直接重用現有系統）
 
@@ -406,5 +445,5 @@ Debussy 月光仍落在初級（Phase 1 已記錄的已知限制，不是分級�
 | 子項 1-3：手掌大小驗證 | 🟡 已有第一筆真實資料（n=1），待擴大樣本 | 改用 A4 紙當比例尺；第一筆真實驗證誤差 0.46cm（2.48%）；過程中修掉兩個真的 bug（存檔路徑、互動校正視窗點擊無反應），互動視窗現在真的可以用 |
 | 子項 1-4：系統偵測指法準確度 | ⏸️ 未開始 | 留待之後，已知是四項裡最難的一項（見 `video_fingering_system_plan_2026-09-20.md` §10） |
 | 方向 3：鍵盤自動偵測 | ✅ 完成，已整合進 app.py，使用者實測確認可用 | 乾淨畫面誤差 <1% 鍵盤寬度，遮擋畫面正確退回手動，不硬給錯答案 |
-| 方向 2：循序漸進學習系統 | 🟡 Phase 1/2 完成，Phase 3 起待做 | Phase 1 難度分數相關係數 0.767（通過）；Phase 2 分成初/中/高級各 50 首；Phase 3/4 幾乎全部重用現有功能（`infer_fingering.py`、`pipeline.analyze()`），不是重新發明 |
+| 方向 2：循序漸進學習系統 | 🟡 Phase 1/2 完成，Phase 3 選項 B 完成 | Phase 1 難度分數相關係數 0.767（通過）；Phase 2 分成初/中/高級各 50 首；Phase 3 發現 PIG 曲子沒有樂譜、改用 piano-roll 練習畫面頂替（選項 B，已完成），正式樂譜（選項 A）跟 Phase 4 待做 |
 | 未來項目：app.py 對任意演奏輸出樂譜 | 📋 已確認要做，刻意排在之後 | 需要先解決「真實演奏 MIDI 反推成樂譜」這個額外技術問題（音樂轉譜），跟方向 2 用現成樂譜不同難度 |
