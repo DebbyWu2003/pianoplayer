@@ -251,6 +251,20 @@ VEROVIO_OPTIONS = {
     # 小節（實測：這首 Bach 平均每行從 2.8 個小節提高到 3.2 個）。
     "spacingLinear": 0.15,
     "spacingNonLinear": 0.4,
+    # ⚠️ 加大 NOTATION_ZOOM 之後又一個沒注意到的坑：`pageMarginLeft`/
+    # `Right`/`Top`/`Bottom` 預設值（50）實測換算成 SVG 像素是「固定的
+    # 500px」，跟 `pageWidth`/`pageHeight` 設多少完全無關——`pageWidth`
+    # 縮到 1680（NOTATION_ZOOM=0.8）時，500px 的留白就占了快 30% 的頁面
+    # 寬度（原本 2100 時就已經接近 24%），而且縮得越小這個留白占比還會
+    # 越誇張。這解釋了使用者反映的「小節數變多了，但排版還是一樣，左邊
+    # 還是空的」——間距的修正（上面兩個 spacing 選項）解決的是「一行放
+    # 幾個小節」，不是「頁面留白多大」，是兩個獨立的問題。這裡直接把
+    # 四邊留白都縮小成合理的量（10~15，對應約 100~150px，更接近一般
+    # 樂譜印刷留白的比例），不要用 verovio 的預設值。
+    "pageMarginLeft": 10,
+    "pageMarginRight": 10,
+    "pageMarginTop": 15,
+    "pageMarginBottom": 10,
 }
 
 # 樂譜第一頁頂端保留給標題/作曲家的高度（point，reportlab 的單位）。
