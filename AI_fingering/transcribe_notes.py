@@ -51,10 +51,9 @@ import os
 import sys
 import tempfile
 from fractions import Fraction
-from xml.sax import saxutils
 
 import verovio
-from music21 import chord, clef, meter, metadata, note, stream
+from music21 import chord, clef, meter, note, stream
 from reportlab.graphics import renderPDF
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
@@ -183,13 +182,12 @@ def transcribe_to_musicxml(
     score = stream.Score()
     score.insert(0, rh_part)
     score.insert(0, lh_part)
-    if title or composer:
-        # 這裡還是設定 music21 的 metadata（寫進 <identification><creator>），
-        # 給其他讀這份 MusicXML 的軟體/音樂庫用——但實測發現 verovio 排版引擎
-        # 不會把 <identification> 裡的資訊畫到樂譜頁面上，必須另外用
-        # <credit-words>（搭配 justify 對齊）才會真的畫出來，見下面
-        # `_add_credit_header()`。
-        score.metadata = metadata.Metadata(title=title, composer=composer)
+    # 刻意不設定 score.metadata（title/composer）：實測發現只要 MusicXML
+    # 裡有 <movement-title>，verovio 就會在樂譜本身最左上角自動畫一個
+    # 很小的標題，而且不會另外留出空間，直接疊在第一行音符上面——這個
+    # 自動行為關不掉，唯一的解法是乾脆不要讓 MusicXML 裡出現標題。樂譜
+    # 頁面上實際顯示的標題/作曲家，是 `render_musicxml_to_pdf()` 另外用
+    # reportlab 直接畫的（見那邊的說明），不靠 verovio 排版。
 
     # 量化：把真實演奏的時間對齊到 16 分音符網格（暫不混三連音，先求穩定
     # 輸出，三連音之後如果需要可以再加）。
@@ -207,40 +205,7 @@ def transcribe_to_musicxml(
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     score.write("musicxml", fp=output_path)
-    if title or composer:
-        _add_credit_header(output_path, title, composer)
     return output_path
-
-
-def _add_credit_header(musicxml_path: str, title: str | None, composer: str | None) -> None:
-    """實測踩到的坑：music21 寫出來的 MusicXML 只有 `<identification>
-    <creator type="composer">`，這是給軟體讀「這份檔案的作者是誰」的
-    metadata，但不是拿來畫在樂譜頁面上的——verovio 排版引擎實測完全不會
-    把它畫出來（用 `renderToSVG` 輸出確認過），要用 MusicXML 的
-    `<credit-words>` 元素（搭配 `justify="center"`／`"right"` 對齊）才是
-    「畫在樂譜第一頁」真正的標準寫法，大部分記譜軟體（MuseScore 等）
-    匯出的檔案本來就有這段，只是 music21 沒有自動補上。用簡單的字串插入
-    （不需要 default-x/y 座標，實測單靠 justify/valign verovio 就會自動
-    置中/靠右對齊），不特別解析/操作整份 XML tree。
-    """
-    with open(musicxml_path, encoding="utf-8") as f:
-        xml = f.read()
-    blocks = []
-    if title:
-        blocks.append(
-            '  <credit page="1">\n    <credit-type>title</credit-type>\n'
-            f'    <credit-words justify="center" valign="top" font-size="24">{saxutils.escape(title)}</credit-words>\n'
-            "  </credit>\n"
-        )
-    if composer:
-        blocks.append(
-            '  <credit page="1">\n    <credit-type>composer</credit-type>\n'
-            f'    <credit-words justify="right" valign="top" font-size="12">{saxutils.escape(composer)}</credit-words>\n'
-            "  </credit>\n"
-        )
-    xml = xml.replace("</identification>", "</identification>\n" + "".join(blocks), 1)
-    with open(musicxml_path, "w", encoding="utf-8") as f:
-        f.write(xml)
 
 
 VEROVIO_OPTIONS = {
@@ -250,11 +215,20 @@ VEROVIO_OPTIONS = {
     # 縮到剛好符合樂譜內容，樂譜沒塞滿最後一頁時，PDF 那一頁就只有內容
     # 那麼高、沒有多出來的空白——使用者反應列印出來不是一張完整的 A4。
     # 關掉之後頁面高度永遠固定在 A4 高度，內容塞不滿的地方自然留白。
-    "scale": 100,  # verovio 原本記譜的標準大小；原本設 40（很小），改回預設值讓譜看起來夠大
+    "scale": 130,  # verovio 標準記譜大小是 100；原本設 40 太小，改 100 後
+    # 使用者實測還是覺得偏小，再加大到 130（這首 Bach 測過 2 頁不變）。
+    "header": "none",  # 關掉 verovio 自己會畫的那個小標題佔位文字（沒設標題時
+    # 會顯示成 "1 Fragment" 之類的預設字樣）——標題/作曲家這裡改成完全自己用
+    # reportlab 畫（見 render_musicxml_to_pdf() 說明），不需要 verovio 再畫一次。
 }
 
+# 樂譜第一頁頂端保留給標題/作曲家的高度（point，reportlab 的單位）。
+TITLE_HEADER_HEIGHT_PT = 50.0
 
-def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
+
+def render_musicxml_to_pdf(
+    musicxml_path: str, pdf_path: str, title: str | None = None, composer: str | None = None,
+) -> str:
     """把 MusicXML 轉成使用者可以直接下載、不用另外裝 MuseScore 的 PDF。
 
     用 `verovio`（樂譜排版引擎）把 MusicXML 畫成 SVG（可能好幾頁），再用
@@ -281,13 +255,35 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
     紙張尺寸，使用者在螢幕上看會覺得譜偏小、列印出來也不是真的一張 A4）。
     修法：PDF 頁面固定用 `reportlab` 的真正 A4 常數，每一頁的圖都等比例
     縮放成這個尺寸再畫上去。
+
+    ⚠️ 標題/作曲家為什麼是用 reportlab 直接畫上去，不是請 verovio 畫：
+    一開始試過 MusicXML 標準的 `<credit-words>` 元素（搭配 `justify`
+    對齊，`infer_fingering.run_inference()` 也確認過這段內容會被它的
+    重寫步驟保留下來），用程式檢查「SVG 裡有沒有出現這幾個字」也確認過
+    標題/作曲家文字真的有被畫出來——但使用者實際打開 PDF 一看，發現它
+    疊在第一行樂譜的最左上角，跟譜號/音符擠在一起，幾乎看不清楚。原因
+    是 verovio 不會因為頁面上有標題文字，就自動幫忙在樂譜上方多留一段
+    空間——標題被畫在頁面最頂端，但樂譜第一行也是從頁面最頂端開始畫，
+    兩者直接疊在一起。改成完全不靠 verovio 排版標題：用比 A4 原始高度
+    `TITLE_HEADER_HEIGHT_PT` 更小的高度請 verovio 排版樂譜本身（樂譜
+    自然只佔頁面下面那一部份，不會延伸到頁面最頂端），再把整張譜的圖
+    畫到往下讓出 `TITLE_HEADER_HEIGHT_PT` 的位置，最後在真正空出來的
+    頂端這塊用 `reportlab` 自己畫標題（置中）跟作曲家（靠右）——位置
+    完全由這裡的程式碼決定，不依賴 verovio 對 `<credit>` 元素的排版
+    行為，不會再疊在一起。
     """
     tk = verovio.toolkit()
     resource_path = os.path.join(os.path.dirname(verovio.__file__), "data")
     tk.setResourcePath(resource_path)
     if not tk.loadFile(musicxml_path):
         raise RuntimeError(f"verovio 讀不懂這份樂譜：{musicxml_path}")
-    tk.setOptions(VEROVIO_OPTIONS)
+
+    options = dict(VEROVIO_OPTIONS)
+    has_header = bool(title or composer)
+    pt_per_unit = A4[0] / options["pageWidth"]  # 寬度跟高度共用同一個等比例換算（verovio 版面是等比例的）
+    if has_header:
+        options["pageHeight"] -= TITLE_HEADER_HEIGHT_PT / pt_per_unit
+    tk.setOptions(options)
     tk.redoLayout()
     n_pages = tk.getPageCount()
 
@@ -303,7 +299,17 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
             drawing.width *= scale_factor
             drawing.height *= scale_factor
             drawing.scale(scale_factor, scale_factor)
-            renderPDF.draw(drawing, c, 0, 0)
+            y_offset = (A4[1] - TITLE_HEADER_HEIGHT_PT - drawing.height) if has_header else 0
+            renderPDF.draw(drawing, c, 0, y_offset)
+
+            if i == 1 and has_header:
+                if title:
+                    c.setFont("Helvetica-Bold", 20)
+                    c.drawCentredString(A4[0] / 2, A4[1] - 32, title)
+                if composer:
+                    c.setFont("Helvetica", 12)
+                    c.drawRightString(A4[0] - 40, A4[1] - 32, composer)
+
             c.showPage()
     c.save()
     return pdf_path
@@ -359,7 +365,7 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
     with open(reference_path, "w", encoding="utf-8") as f:
         json.dump(reference, f, ensure_ascii=False, indent=2)
 
-    render_musicxml_to_pdf(fingered_path, pdf_path)
+    render_musicxml_to_pdf(fingered_path, pdf_path, title=title, composer=composer)
     print(f"已產生可直接下載的 PDF：{pdf_path}")
 
     return {
