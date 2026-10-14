@@ -54,6 +54,7 @@ from fractions import Fraction
 import verovio
 from music21 import chord, clef, meter, note, stream
 from reportlab.graphics import renderPDF
+from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
 from svglib.svglib import svg2rlg
 
@@ -199,7 +200,15 @@ def transcribe_to_musicxml(
     return output_path
 
 
-VEROVIO_OPTIONS = {"pageWidth": 2200, "scale": 40, "adjustPageHeight": True}
+VEROVIO_OPTIONS = {
+    "pageWidth": 2100,   # A4 寬 21cm，verovio 的單位是 1/10mm
+    "pageHeight": 2970,  # A4 高 29.7cm
+    # 刻意不開 adjustPageHeight：原本開著的時候，verovio 會把頁面高度
+    # 縮到剛好符合樂譜內容，樂譜沒塞滿最後一頁時，PDF 那一頁就只有內容
+    # 那麼高、沒有多出來的空白——使用者反應列印出來不是一張完整的 A4。
+    # 關掉之後頁面高度永遠固定在 A4 高度，內容塞不滿的地方自然留白。
+    "scale": 100,  # verovio 原本記譜的標準大小；原本設 40（很小），改回預設值讓譜看起來夠大
+}
 
 
 def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
@@ -220,6 +229,15 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
     單純「有沒有裝」的問題。修法：**不依賴自動偵測，每次都明確指定**
     `verovio` 套件安裝位置底下的 `data/` 資料夾，不管從哪個 thread 呼叫
     結果都一樣。
+
+    ⚠️ 另一個實測踩到的坑：verovio 的 SVG 用「像素」宣告寬高
+    （例如 `width="2100px"`），`svglib` 把它轉成 PDF 用的「點」(pt) 時是
+    用網頁常用的 96dpi 換算，不是「210mm 就對應 595.27pt 的真正 A4 尺寸」
+    ——算出來的點數雖然長寬比例跟 A4 一樣，但數值大了快 2.6 倍（原本直接
+    拿這個數字當 PDF 頁面大小，所以頁面比例看起來對，但不是真正的 A4
+    紙張尺寸，使用者在螢幕上看會覺得譜偏小、列印出來也不是真的一張 A4）。
+    修法：PDF 頁面固定用 `reportlab` 的真正 A4 常數，每一頁的圖都等比例
+    縮放成這個尺寸再畫上去。
     """
     tk = verovio.toolkit()
     resource_path = os.path.join(os.path.dirname(verovio.__file__), "data")
@@ -231,14 +249,17 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
     n_pages = tk.getPageCount()
 
     os.makedirs(os.path.dirname(pdf_path) or ".", exist_ok=True)
-    c = pdf_canvas.Canvas(pdf_path)
+    c = pdf_canvas.Canvas(pdf_path, pagesize=A4)
     with tempfile.TemporaryDirectory(prefix="score_pdf_") as tmpdir:
         for i in range(1, n_pages + 1):
             svg_path = os.path.join(tmpdir, f"page_{i}.svg")
             with open(svg_path, "w", encoding="utf-8") as f:
                 f.write(tk.renderToSVG(i))
             drawing = svg2rlg(svg_path)
-            c.setPageSize((drawing.width, drawing.height))
+            scale_factor = A4[0] / drawing.width
+            drawing.width *= scale_factor
+            drawing.height *= scale_factor
+            drawing.scale(scale_factor, scale_factor)
             renderPDF.draw(drawing, c, 0, 0)
             c.showPage()
     c.save()
