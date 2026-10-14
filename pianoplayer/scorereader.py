@@ -109,6 +109,27 @@ def reader_pretty_midi(
     return noteseq
 
 
+def _parse_pig_finger(finger: str) -> int:
+    """Parse a PIG fingering field, e.g. ``"3"``, ``"_"`` (unannotated), or
+    ``"-4_-5"`` (primary/secondary candidate fingering -- PIG's own format
+    for notes with an alternate fingering choice). Only the primary
+    candidate (the part before ``_``) is kept; sign is preserved as-is,
+    matching this project's existing convention elsewhere
+    (``pig_pipeline.parse_pig_txt``) where callers decide what a negative
+    fingering means, this reader doesn't normalize it away.
+
+    Found by hitting a real ``ValueError: invalid literal for int() ...``
+    on ``"-4_-5"`` -- 105 of the 309 PIG annotation files contain at least
+    one line in this format, so this isn't a rare edge case.
+    """
+    if finger == "_":
+        return 0
+    primary = finger.split("_")[0]
+    if not primary.lstrip("-").isdigit():
+        return 0
+    return int(primary)
+
+
 def reader_PIG(fname: str, beam: int = 0) -> list[INote]:
     """Read a PIG text file and build ``INote`` values for one channel (beam)."""
     noteseq: list[INote] = []
@@ -150,7 +171,7 @@ def reader_PIG(fname: str, beam: int = 0) -> list[INote]:
             an.duration = max(0.0, off - onset)
             an.name = name[:-1]
             an.octave = int(name[-1])
-            an.fingering = 0 if finger == "_" else int(finger)
+            an.fingering = _parse_pig_finger(finger)
             an.is_anchor = an.fingering in {1, 2, 3, 4, 5}
             pc_map = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
             step = an.name[0]

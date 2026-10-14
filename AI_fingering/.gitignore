@@ -7,6 +7,11 @@ vgmidi_data/
 training_logs/
 *.log
 
+# learning_app.py 執行時自動產生的練習圖/樂譜快取，可重新產生
+learning_app_previews/
+# 每位使用者自己的學習進度，不是共用狀態，不宜提交
+learning_progress.json
+
 # PianoVAM 資料集（下載內容，877MB+，CC-BY-NC-SA 授權不宜提交）
 pianovam_sample/
 pianovam_sample_ownextract/

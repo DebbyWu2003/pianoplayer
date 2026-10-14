@@ -478,11 +478,50 @@ Mozart K545 真正有名的阿爾貝蒂低音伴奏型態**，證實轉譜不只
 
 **產出檔案**：`AI_fingering/learning_gate.py`。
 
-### Phase 5：介面＋進度保存
+### Phase 5：介面＋進度保存 — ✅ 已完成（2026-10-14）
 
-新增一個分頁，列出各難度層曲子、鎖定/解鎖狀態，點進去串到 Phase 3 的
-指法樂譜＋Phase 4 的上傳比對。進度保存不用做成帳號系統，一個本機 JSON
-檔記住使用者練到哪就夠（畢業專題規模，不是正式產品）。
+**方向 2 五階段全部完成**。做法：新的獨立 Gradio app
+（`learning_app.py`，預設 port 7861，**完全不改 `app.py` 本身**，只是
+直接 import 它已經做好、測過的鍵盤校正/上傳互動函式重用），兩個分頁：
+
+- **①選曲**：進度總覽＋150 首曲子清單（編號/作曲家/曲名/難度層/狀態），
+  點已解鎖的曲子即時顯示 Phase 3 選項 B 的 piano-roll 練習圖，另外有
+  「產生正式樂譜」按鈕呼叫 Phase 3 選項 A 的轉譜功能，可下載標好指法的
+  MusicXML。
+- **②上傳與測驗**：上傳影片/MIDI、鍵盤校正點擊（跟 app.py 同一套互動
+  邏輯），送出後呼叫 Phase 4 的 `learning_gate.evaluate_attempt()` 判定
+  過關與否，過關就更新進度檔、顯示解鎖的下一首。
+
+`learning_progress.py`：單人、本機 JSON 進度檔（不做帳號系統，畢業專題
+規模夠用），格式只有一個索引（`unlocked_up_to_index`，在 `piece_tiers.csv`
+排序表裡解鎖到第幾首）＋已過關清單，跟 `learning_gate.
+recommend_next_piece()` 用同一套排序基準，兩邊不會對不上。
+
+**過程中抓到一個真的、而且範圍很大的 bug**：`pianoplayer/scorereader.py`
+的 `reader_PIG`（Phase 3 兩個選項都靠它讀 PIG 音符資料）遇到 PIG 格式裡
+「主選/備選指法」的寫法（例如 `-4_-5`，代表這個音有兩種候選指法）會直接
+`ValueError` 崩潰——**150 首曲子裡有 105 首的標註檔含有這種格式**，
+Phase 3 當時測試剛好挑到沒踩雷的 3 首（Mozart/Chopin/Liszt），這次做
+Phase 5、選單裡第一首解鎖的曲子（Bach,《法國組曲》第 5 號薩拉邦德）
+剛好踩到才發現。修法：比照 `pig_pipeline.parse_pig_txt` 已經驗證過的
+穩健解法（取 `_` 分隔的第一段當主選指法），讓 `reader_PIG` 用同一套邏輯，
+不是重新發明。**這個 bug 修在 `pianoplayer` 套件本身，不是 `AI_fingering`
+底下的程式，影響範圍比 Phase 5 更廣（任何讀 PIG 格式的既有/未來功能
+都受惠）**。
+
+**驗證**：`learning_progress.py` 的初始狀態/過關推進/存檔讀檔往返都測過；
+`learning_app.py --smoke-test` 確認建得起來；修 bug 後直接呼叫分頁①的
+選曲/練習圖/轉譜核心函式（piece_id=8，第一首解鎖曲）全部正常；用模擬的
+高分結果測過分頁②「過關→更新進度檔→解鎖下一首」整條路徑，進度檔正確
+寫入又正確讀回。**點擊式互動（選曲表格、鍵盤校正四角）需要使用者本人在
+瀏覽器裡實際操作一次才算完整驗證**，我這邊只能保證程式邏輯跟 app 啟動
+沒問題。
+
+**產出檔案**：`AI_fingering/learning_app.py`、
+`AI_fingering/learning_progress.py`、`pianoplayer/scorereader.py`
+（修 `reader_PIG` 的解析 bug）、`AI_fingering/.gitignore`（新增
+`learning_app_previews/`／`learning_progress.json`，執行期產物跟個人
+進度不宜提交）。
 
 ---
 
@@ -513,5 +552,5 @@ Phase 3 選項 A 剛做完的 `transcribe_notes.py`。那支檔案**刻意寫成
 | 子項 1-3：手掌大小驗證 | 🟡 已有第一筆真實資料（n=1），待擴大樣本 | 改用 A4 紙當比例尺；第一筆真實驗證誤差 0.46cm（2.48%）；過程中修掉兩個真的 bug（存檔路徑、互動校正視窗點擊無反應），互動視窗現在真的可以用 |
 | 子項 1-4：系統偵測指法準確度 | ⏸️ 未開始 | 留待之後，已知是四項裡最難的一項（見 `video_fingering_system_plan_2026-09-20.md` §10） |
 | 方向 3：鍵盤自動偵測 | ✅ 完成，已整合進 app.py，使用者實測確認可用 | 乾淨畫面誤差 <1% 鍵盤寬度，遮擋畫面正確退回手動，不硬給錯答案 |
-| 方向 2：循序漸進學習系統 | 🟡 Phase 1-4 完成，Phase 5 待做 | Phase 1 難度分數相關係數 0.767（通過）；Phase 2 分成初/中/高級各 50 首；Phase 3 選項 A/B 都完成；Phase 4 過關判定（符合率 ≥50% 門檻，重用 pipeline.analyze()）完成；Phase 5（介面＋進度保存）待做 |
+| 方向 2：循序漸進學習系統 | ✅ 五階段全部完成 | 難度分數驗證通過（相關係數 0.767）→ 分級 → 練習樂譜（piano-roll＋正式 MusicXML 兩版）→ 過關判定 → 獨立網頁介面＋進度保存，全部串起來；過程中修了 PIG 讀取套件一個影響 105/150 首曲子的真 bug |
 | 未來項目：app.py 對任意演奏輸出樂譜 | 📋 已確認要做，刻意排在之後 | 需要先解決「真實演奏 MIDI 反推成樂譜」這個額外技術問題（音樂轉譜），跟方向 2 用現成樂譜不同難度 |
