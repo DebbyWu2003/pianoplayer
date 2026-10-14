@@ -27,10 +27,36 @@ AI 建議比起來有沒有比較省力」，但使用者自己想出一個一�
 跟專業標註者的一致率也才 69%，要求使用者對上更高不合理），訂太低又
 失去練習的意義，之後有真人試用的回饋應該回來調整，不是定案數字。
 
-另外沿用整個專案一路的風格：`n_transitions`（這次比對到的轉移數）太少
-時不直接判定過/不過，因為樣本太少時這個分數本身就不可靠（呼應
-`validate_audio_midi_align.py`／`pianovam_comparison_report.py` 等既有
-驗證腳本「樣本太少時不要相信這個數字」的一貫做法）。
+另外沿用整個專案一路的風格：樣本太少時不直接判定過/不過，因為樣本太少
+時這個分數本身就不可靠（呼應 `validate_audio_midi_align.py`／
+`pianovam_comparison_report.py` 等既有驗證腳本「樣本太少時不要相信這個
+數字」的一貫做法）。
+
+⚠️ 比對基準：用「練習時那份固定指法」，不是重新推論一次
+----
+原本的做法（還留著當作沒有練習素材時的退路）：`pipeline.analyze()` 內部
+對使用者這次演奏的音符序列**重新跑一次**模型推論，拿這次新算出來的
+`model_finger` 當比對基準。實測發現這樣會有落差：使用者下載練習的 PDF
+是對**量化過的理想節奏**跑模型推論出來的結果，但評分時是對**使用者這次
+真實彈奏的節奏**重新跑一次——同一個模型，但輸入的時間相關特徵不一樣，
+兩次推論的指法建議可能對不上，就算使用者彈的指法完全照著練習 PDF，也
+不保證比對得出來。
+
+改成：比對基準直接讀 `transcribe_notes.py` 產生練習譜時就存好的那份
+`{曲名}_reference_fingering.json`（音高＋指法，跟使用者下載的 PDF
+內容保證一致，不是另外重新推論），用 `_align_by_pitch()`（標準 LCS
+最長共同子序列演算法）把使用者這次彈奏偵測到的音符序列，依照音高＋
+先後順序對齊到這份參考序列上——這一步是必要的，因為使用者實際彈奏
+可能漏音/多彈/彈錯音，偵測到的音符數不會剛好跟參考序列一樣多，不能直接
+逐一按索引比對。對齊不到的音符（參考序列裡使用者沒彈到、或使用者彈了
+參考序列沒有的音）不計入比分——這是合理的，沒彈到的音本來就沒有對應的
+「使用者指法」可以比。
+
+如果該曲子還沒產生過練習譜（使用者還沒點過「產生正式樂譜」），
+`load_or_generate_reference_fingering()` 會自動呼叫
+`transcribe_notes.transcribe_pig_piece()` 補產生一份，保證評分一定有
+東西可以比對、而且跟之後使用者點開「產生正式樂譜」看到的內容一致
+（同一個流程只會跑一次，之後都是讀同一份存好的 JSON）。
 
 用法
 ----
@@ -42,17 +68,120 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 
 import pandas as pd
 
 from pipeline import analyze
+from piece_difficulty import list_pig_pieces
 
 PASS_THRESHOLD_MATCH_RATE = 0.5
-MIN_TRANSITIONS_TO_JUDGE = 5  # 比對到的轉移數少於這個，不足以判斷過不過關
+MIN_SAMPLES_TO_JUDGE = 5  # 比對到的音符/轉移數少於這個，不足以判斷過不過關
+REFERENCE_DIR = "learning_app_previews"
+HAND_NAME_TO_REF_KEY = {"Right": "right", "Left": "left"}
 
 
 def _load_tiers(tiers_csv: str = "piece_tiers.csv") -> pd.DataFrame:
     return pd.read_csv(tiers_csv)
+
+
+def _piece_output_name(piece_id: int) -> str | None:
+    """跟 `transcribe_notes.transcribe_pig_piece()` 同一套檔名規則，用來
+    找到它存的那份固定指法參考檔——兩邊用同一個規則才會對到同一份檔案。
+    """
+    pieces = list_pig_pieces()
+    match = next((p for p in pieces if p["piece_id"] == piece_id), None)
+    if match is None:
+        return None
+    return f"{match['piece_id']}_{match['composer']}_{match['title']}".replace(" ", "_")
+
+
+def load_or_generate_reference_fingering(piece_id: int, reference_dir: str = REFERENCE_DIR) -> dict | None:
+    name = _piece_output_name(piece_id)
+    if name is None:
+        return None
+    path = os.path.join(reference_dir, f"{name}_reference_fingering.json")
+    if not os.path.exists(path):
+        from transcribe_notes import transcribe_pig_piece
+        transcribe_pig_piece(piece_id, None, reference_dir)
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _align_by_pitch(user_pitches: list[int], ref_pitches: list[int]) -> list[tuple[int, int]]:
+    """標準 LCS（最長共同子序列）動態規劃：找出兩條音高序列裡，保持原本
+    先後順序、音高完全相同的最長配對——兩邊各自多出來的音符（使用者漏彈/
+    多彈/彈錯音、或這次沒偵測到）自然被跳過，不勉強配對。回傳
+    (使用者音符索引, 參考序列索引) 的配對清單。
+    """
+    n, m = len(user_pitches), len(ref_pitches)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if user_pitches[i - 1] == ref_pitches[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                dp[i][j] = dp[i - 1][j] if dp[i - 1][j] >= dp[i][j - 1] else dp[i][j - 1]
+
+    pairs: list[tuple[int, int]] = []
+    i, j = n, m
+    while i > 0 and j > 0:
+        if user_pitches[i - 1] == ref_pitches[j - 1]:
+            pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif dp[i - 1][j] >= dp[i][j - 1]:
+            i -= 1
+        else:
+            j -= 1
+    pairs.reverse()
+    return pairs
+
+
+def score_against_reference(detail_df: pd.DataFrame, reference: dict, min_confidence: float) -> dict:
+    """拿使用者這次演奏偵測到的逐音符明細（`pipeline.analyze()` 回傳的
+    `detail`），對齊到 `reference`（`load_or_generate_reference_fingering()`
+    讀出來的固定指法），算出符合率。回傳的 `match_rate` 是 None 代表完全
+    沒有可信的配對（例如彈的完全不是這首曲子）。
+    """
+    total_matched = 0
+    total_compared = 0
+    per_hand: dict[str, dict] = {}
+
+    for hand_name, ref_key in HAND_NAME_TO_REF_KEY.items():
+        ref_notes = reference.get(ref_key) or []
+        if not ref_notes:
+            continue
+        group = detail_df[detail_df["hand"] == hand_name].sort_values("onset").reset_index(drop=True)
+        if len(group) == 0:
+            continue
+
+        user_pitches = group["midi_note"].astype(int).tolist()
+        ref_pitches = [n["pitch"] for n in ref_notes]
+        pairs = _align_by_pitch(user_pitches, ref_pitches)
+
+        matched = compared = 0
+        for user_idx, ref_idx in pairs:
+            row = group.iloc[user_idx]
+            if row["confidence"] < min_confidence:
+                continue
+            compared += 1
+            if int(row["real_finger"]) == int(ref_notes[ref_idx]["finger"]):
+                matched += 1
+
+        per_hand[hand_name] = {
+            "n_user_notes": len(user_pitches), "n_ref_notes": len(ref_pitches),
+            "n_aligned": len(pairs), "n_compared": compared, "n_matched": matched,
+        }
+        total_matched += matched
+        total_compared += compared
+
+    match_rate = (total_matched / total_compared) if total_compared else None
+    return {
+        "match_rate": match_rate, "n_compared": total_compared, "n_matched": total_matched,
+        "per_hand": per_hand,
+    }
 
 
 def recommend_next_piece(tiers_df: pd.DataFrame, piece_id: int) -> dict | None:
@@ -73,12 +202,25 @@ def recommend_next_piece(tiers_df: pd.DataFrame, piece_id: int) -> dict | None:
 
 def evaluate_attempt(
     video_path: str, midi_path: str, calibration: dict, piece_id: int | None = None,
-    tiers_csv: str = "piece_tiers.csv", **analyze_kwargs,
+    tiers_csv: str = "piece_tiers.csv", reference_dir: str = REFERENCE_DIR,
+    min_confidence: float = 0.8, **analyze_kwargs,
 ) -> dict:
-    result = analyze(video_path, midi_path, calibration, **analyze_kwargs)
+    result = analyze(video_path, midi_path, calibration, min_confidence=min_confidence, **analyze_kwargs)
     summary = result["summary"]
-    n_transitions = summary.get("n_transitions", 0)
-    match_rate = summary.get("match_rate")
+
+    # 優先用「練習時那份固定指法」當比對基準（見檔頭說明）；只有在這首
+    # 曲子還沒指定 piece_id，或連自動補產生都失敗時，才退回舊方法——對
+    # 使用者這次演奏重新跑一次模型推論的 model_finger。
+    reference = load_or_generate_reference_fingering(piece_id, reference_dir) if piece_id is not None else None
+    if reference is not None:
+        ref_score = score_against_reference(result["detail"], reference, min_confidence)
+        match_rate = ref_score["match_rate"]
+        n_samples = ref_score["n_compared"]
+        scoring_basis = "practice_reference"
+    else:
+        match_rate = summary.get("match_rate")
+        n_samples = summary.get("n_transitions", 0)
+        scoring_basis = "fresh_model_inference"
 
     piece_info = {}
     if piece_id is not None:
@@ -88,25 +230,30 @@ def evaluate_attempt(
             r = row.iloc[0]
             piece_info = {"tier_label": r["tier_label"], "composer": r["composer"], "title": r["title"]}
 
-    if n_transitions < MIN_TRANSITIONS_TO_JUDGE:
+    basis_note = (
+        "" if scoring_basis == "practice_reference"
+        else "（⚠️ 找不到這首曲子的練習譜固定指法，退回對這次演奏即時重新推論指法比對，結果可能跟練習 PDF 上的指法有落差）"
+    )
+
+    if n_samples < MIN_SAMPLES_TO_JUDGE:
         verdict = "insufficient_data"
         message = (
-            f"比對到的轉移數太少（{n_transitions} < {MIN_TRANSITIONS_TO_JUDGE}），"
-            "不足以判斷過不過關——可能是影片太短、或信心門檻篩掉太多音符，建議重新錄製。"
+            f"比對到的音符數太少（{n_samples} < {MIN_SAMPLES_TO_JUDGE}），"
+            f"不足以判斷過不過關——可能是影片太短、彈的不是這首曲子、或信心門檻篩掉太多音符，建議重新錄製。{basis_note}"
         )
         passed = False
     elif match_rate is None:
         verdict = "no_data"
-        message = "完全沒有比對到任何音符，無法判斷。"
+        message = f"完全沒有比對到任何音符，無法判斷。{basis_note}"
         passed = False
     elif match_rate >= PASS_THRESHOLD_MATCH_RATE:
         verdict = "pass"
         passed = True
-        message = f"過關！符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}）。"
+        message = f"過關！符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}）。{basis_note}"
     else:
         verdict = "fail"
         passed = False
-        message = f"還沒到門檻，符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}），建議再練習一次。"
+        message = f"還沒到門檻，符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}），建議再練習一次。{basis_note}"
 
     next_piece = None
     if passed and piece_id is not None:
@@ -115,7 +262,7 @@ def evaluate_attempt(
 
     return {
         "piece_id": piece_id, **piece_info,
-        "match_rate": match_rate, "n_transitions": n_transitions,
+        "match_rate": match_rate, "n_transitions": n_samples, "scoring_basis": scoring_basis,
         "verdict": verdict, "passed": passed, "message": message,
         "next_piece": next_piece,
         "analyze_result": result,

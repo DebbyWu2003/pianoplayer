@@ -270,7 +270,8 @@ def run_inference(
     right_only: bool = False,
     rpart: int = 0,
     lpart: int = 1,
-) -> str:
+    return_noteseqs: bool = False,
+) -> str | tuple[str, list, list]:
     options = AnnotateOptions(
         filename=input_path,
         outputfile=output_path or "output.xml",
@@ -309,6 +310,13 @@ def run_inference(
         lh_wrapper = SimpleNamespace(noteseq=lh_noteseq, lyrics=False)
 
     write_annotated_output(ns, score_info, rh_wrapper, lh_wrapper)
+    if return_noteseqs:
+        # 給需要「拿到跟寫進檔案裡完全一樣的指法」的呼叫端用（例如
+        # transcribe_notes.py 要把這份指法存成固定的比對基準）——直接回傳
+        # 寫檔前用的同一份 noteseq，保證跟輸出檔案內容一致，不用再重新
+        # 解析輸出檔案一次。純加參數、預設 False，不影響既有呼叫端
+        # （CLI 的 main() 跟這裡一樣只拿字串路徑）。
+        return resolved_output, rh_noteseq, lh_noteseq
     return resolved_output
 
 

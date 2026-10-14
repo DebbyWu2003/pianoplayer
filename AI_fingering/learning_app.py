@@ -16,7 +16,10 @@ Gradio app，**不碰 `app.py` 本身一行程式碼**（避免影響它已經�
 
 from __future__ import annotations
 
+import glob
 import os
+import shutil
+import time
 
 import gradio as gr
 import pandas as pd
@@ -95,7 +98,23 @@ def on_generate_score(piece_id: int | None):
     if piece_id is None:
         return None, "請先選一首曲子。"
     result = transcribe_pig_piece(piece_id, None, PREVIEW_DIR)
-    return result["pdf"], f"✅ 已產生標好指法的樂譜 PDF：{os.path.basename(result['pdf'])}（可以直接打開，不用另外裝軟體）"
+    pdf_path = result["pdf"]
+
+    # 同一首曲子每次重新產生的檔名都一樣（同一個路徑）——Gradio 的 gr.File
+    # 元件實測會因為「值跟上次一樣」而不更新下載連結，瀏覽器也可能直接用
+    # 快取的舊檔案，導致使用者重新下載卻拿到舊版本。每次都複製成一個帶
+    # 時間戳記的新檔名，確保一定是全新的 URL、一定拿到最新內容；舊的
+    # 快取檔案順手清掉，避免這個資料夾一直累積。
+    stem = os.path.splitext(pdf_path)[0]
+    for old in glob.glob(f"{stem}_*.pdf"):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    cache_busted_path = f"{stem}_{int(time.time())}.pdf"
+    shutil.copyfile(pdf_path, cache_busted_path)
+
+    return cache_busted_path, f"✅ 已產生標好指法的樂譜 PDF：{os.path.basename(pdf_path)}（可以直接打開，不用另外裝軟體）"
 
 
 def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence):

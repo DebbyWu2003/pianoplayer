@@ -46,13 +46,15 @@ run_inference()`——沿用它完整、已測過的「讀樂譜→BiLSTM 推論
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import tempfile
 from fractions import Fraction
+from xml.sax import saxutils
 
 import verovio
-from music21 import chord, clef, meter, note, stream
+from music21 import chord, clef, meter, metadata, note, stream
 from reportlab.graphics import renderPDF
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
@@ -157,6 +159,7 @@ def _snap_and_declip(score: stream.Score, grid: int = 16) -> None:
 def transcribe_to_musicxml(
     rh_notes: list, lh_notes: list, output_path: str,
     time_signature: str = "4/4", seconds_per_quarter: float = DEFAULT_SECONDS_PER_QUARTER,
+    title: str | None = None, composer: str | None = None,
 ) -> str:
     """核心轉譜函式：純粹吃音符事件，不綁定 PIG 或任何特定來源——這是
     之後要接「app.py 對任意使用者演奏輸出樂譜」那個未來項目時，直接
@@ -180,6 +183,13 @@ def transcribe_to_musicxml(
     score = stream.Score()
     score.insert(0, rh_part)
     score.insert(0, lh_part)
+    if title or composer:
+        # 這裡還是設定 music21 的 metadata（寫進 <identification><creator>），
+        # 給其他讀這份 MusicXML 的軟體/音樂庫用——但實測發現 verovio 排版引擎
+        # 不會把 <identification> 裡的資訊畫到樂譜頁面上，必須另外用
+        # <credit-words>（搭配 justify 對齊）才會真的畫出來，見下面
+        # `_add_credit_header()`。
+        score.metadata = metadata.Metadata(title=title, composer=composer)
 
     # 量化：把真實演奏的時間對齊到 16 分音符網格（暫不混三連音，先求穩定
     # 輸出，三連音之後如果需要可以再加）。
@@ -197,7 +207,40 @@ def transcribe_to_musicxml(
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     score.write("musicxml", fp=output_path)
+    if title or composer:
+        _add_credit_header(output_path, title, composer)
     return output_path
+
+
+def _add_credit_header(musicxml_path: str, title: str | None, composer: str | None) -> None:
+    """實測踩到的坑：music21 寫出來的 MusicXML 只有 `<identification>
+    <creator type="composer">`，這是給軟體讀「這份檔案的作者是誰」的
+    metadata，但不是拿來畫在樂譜頁面上的——verovio 排版引擎實測完全不會
+    把它畫出來（用 `renderToSVG` 輸出確認過），要用 MusicXML 的
+    `<credit-words>` 元素（搭配 `justify="center"`／`"right"` 對齊）才是
+    「畫在樂譜第一頁」真正的標準寫法，大部分記譜軟體（MuseScore 等）
+    匯出的檔案本來就有這段，只是 music21 沒有自動補上。用簡單的字串插入
+    （不需要 default-x/y 座標，實測單靠 justify/valign verovio 就會自動
+    置中/靠右對齊），不特別解析/操作整份 XML tree。
+    """
+    with open(musicxml_path, encoding="utf-8") as f:
+        xml = f.read()
+    blocks = []
+    if title:
+        blocks.append(
+            '  <credit page="1">\n    <credit-type>title</credit-type>\n'
+            f'    <credit-words justify="center" valign="top" font-size="24">{saxutils.escape(title)}</credit-words>\n'
+            "  </credit>\n"
+        )
+    if composer:
+        blocks.append(
+            '  <credit page="1">\n    <credit-type>composer</credit-type>\n'
+            f'    <credit-words justify="right" valign="top" font-size="12">{saxutils.escape(composer)}</credit-words>\n'
+            "  </credit>\n"
+        )
+    xml = xml.replace("</identification>", "</identification>\n" + "".join(blocks), 1)
+    with open(musicxml_path, "w", encoding="utf-8") as f:
+        f.write(xml)
 
 
 VEROVIO_OPTIONS = {
@@ -267,6 +310,7 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
 
 
 def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_dir: str) -> dict:
+    title = composer = None
     if input_path is None:
         if piece_id is None:
             raise SystemExit("需要指定 --piece-id 或 --input 其中一個。")
@@ -276,6 +320,7 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
             raise SystemExit(f"piece_id={piece_id} 不在 PIG 150 首曲子清單裡。")
         input_path = match["file_path"]
         name = f"{match['piece_id']}_{match['composer']}_{match['title']}".replace(" ", "_")
+        title, composer = match["title"], match["composer"]
     else:
         name = os.path.splitext(os.path.basename(input_path))[0]
 
@@ -288,17 +333,39 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
     transcribed_path = os.path.join(output_dir, f"{name}_transcribed.musicxml")
     fingered_path = os.path.join(output_dir, f"{name}_fingered.xml")
     pdf_path = os.path.join(output_dir, f"{name}_fingered.pdf")
+    reference_path = os.path.join(output_dir, f"{name}_reference_fingering.json")
 
-    transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path)
+    transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path, title=title, composer=composer)
     print(f"轉譜完成（尚未標指法）：{transcribed_path}")
 
-    infer_fingering.run_inference(transcribed_path, fingered_path)
+    _resolved, rh_fingered, lh_fingered = infer_fingering.run_inference(
+        transcribed_path, fingered_path, return_noteseqs=True,
+    )
     print(f"已標好 AI 建議指法：{fingered_path}")
+
+    # 存一份固定的「音高＋指法」比對基準，給循序漸進學習系統測驗階段用
+    # （`learning_gate.py`）——直接存這裡實際標完指法的 noteseq，保證跟
+    # 使用者下載到的 PDF/XML 內容一字不差，不是另外再重新推論一次。
+    reference = {
+        "right": [
+            {"pitch": int(n.pitch), "time": float(n.time), "finger": int(getattr(n, "fingering", 0) or 0)}
+            for n in rh_fingered
+        ],
+        "left": [
+            {"pitch": int(n.pitch), "time": float(n.time), "finger": int(getattr(n, "fingering", 0) or 0)}
+            for n in lh_fingered
+        ],
+    }
+    with open(reference_path, "w", encoding="utf-8") as f:
+        json.dump(reference, f, ensure_ascii=False, indent=2)
 
     render_musicxml_to_pdf(fingered_path, pdf_path)
     print(f"已產生可直接下載的 PDF：{pdf_path}")
 
-    return {"transcribed": transcribed_path, "fingered": fingered_path, "pdf": pdf_path}
+    return {
+        "transcribed": transcribed_path, "fingered": fingered_path, "pdf": pdf_path,
+        "reference_fingering": reference_path,
+    }
 
 
 def main() -> None:
