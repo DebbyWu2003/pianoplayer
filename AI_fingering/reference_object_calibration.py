@@ -98,14 +98,46 @@ def calibrate_interactive(video_path: str) -> list[tuple[float, float]]:
     window = "Reference Object Calibration - click P1, P2 (the two ends of a known-length edge; r=reset, Enter=confirm, Esc=cancel)"
 
     def on_mouse(event, x, y, flags, param):
+        # 只印「真的點擊」，不印每一次滑鼠移動（移動事件太頻繁，正常使用
+        # 時會洗版）——這行本身是拿來診斷「視窗到底有沒有收到滑鼠事件」用
+        # 的，之前完全沒有任何輸出可以確認這件事，真人測試卡住時沒辦法
+        # 遠端判斷問題在使用者那邊的螢幕、還是程式收不到事件；保留這行
+        # （只記點擊）當作以後還遇到類似問題時的最小診斷信號。
         if event == cv2.EVENT_LBUTTONDOWN and len(clicked) < 2:
             clicked.append((float(x), float(y)))
+            print(f"[已點擊第 {len(clicked)} 個點] ({x}, {y})", flush=True)
 
-    cv2.namedWindow(window)
+    # `cv2.WINDOW_NORMAL`（可移動/可調整大小的真視窗）+ 明確搬到畫面左上角
+    # + 強制 TOPMOST：單純 `cv2.namedWindow(window)`（預設 AUTOSIZE）在某些
+    # 環境下視窗雖然會畫出來，但滑鼠點擊事件沒有正確送到這個視窗（點了沒
+    # 反應、不會出現紅點）——實測發現的真實案例，懷疑是視窗沒有真的拿到
+    # 作業系統的輸入焦點。這裡用這三個步驟盡量確保視窗真的在最上層、有
+    # 明確位置、是一個會接收輸入的正常視窗，不是單純畫面渲染。
+    cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+    cv2.moveWindow(window, 80, 80)
+    try:
+        cv2.setWindowProperty(window, cv2.WND_PROP_TOPMOST, 1)
+    except cv2.error:
+        pass  # 不是所有 OpenCV build 都支援這個屬性，拿不到就算了，不影響其他步驟
     cv2.setMouseCallback(window, on_mouse)
+    # 先畫一次、處理一次事件佇列，讓視窗真正建立完成、拿到焦點，再進主迴圈
+    # ——只呼叫一次 `cv2.imshow` 後緊接 `cv2.waitKey(1)`，單純讓視窗系統有
+    # 機會完成視窗建立／顯示／取得焦點這整個流程，不是為了偵測按鍵。
+    cv2.imshow(window, frame)
+    cv2.waitKey(1)
+
+    # 燒進畫面本身的操作提示——不要只靠視窗標題（標題列字太小/太長，容易
+    # 被忽略或截斷），直接畫在畫面左上角，使用者不用知道英文指令也看得懂。
+    instruction = f"請依序點擊已知長度邊的兩個端點（已點 {{n}}/2）"
 
     while True:
         canvas = frame.copy()
+        banner_h = 70
+        cv2.rectangle(canvas, (0, 0), (canvas.shape[1], banner_h), (0, 0, 0), -1)
+        cv2.putText(canvas, instruction.format(n=len(clicked)), (16, 30),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+        cv2.putText(canvas, "按 r 重來 / 按 Enter 確認 / 按 Esc 取消", (16, 58),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 1)
         for i, (x, y) in enumerate(clicked):
             cv2.circle(canvas, (int(x), int(y)), 8, (0, 0, 255), -1)
             cv2.putText(canvas, POINT_LABELS[i], (int(x) + 12, int(y) - 12),
@@ -114,6 +146,8 @@ def calibrate_interactive(video_path: str) -> list[tuple[float, float]]:
             cv2.line(canvas, tuple(map(int, clicked[0])), tuple(map(int, clicked[1])), (0, 255, 0), 2)
         cv2.imshow(window, canvas)
         key = cv2.waitKey(20) & 0xFF
+        if key != 255:  # 255 是「這 20ms 內沒有按鍵」，其餘都是真的按鍵事件，印出來方便診斷
+            print(f"[按鍵事件] key={key}", flush=True)
         if key == ord("r"):
             clicked.clear()
         elif key in (13, ord("y")) and len(clicked) == 2:
