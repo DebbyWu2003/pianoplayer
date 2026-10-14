@@ -1,0 +1,241 @@
+"""方向 2 Phase 3 選項 A：把一串帶音高/時間的音符事件轉成正式樂譜
+（MusicXML），再接上既有的 `infer_fingering.py` 標出 AI 建議指法。
+
+背景
+----
+`docs/advisor_tasks_report_2026-10-14.md`「方向 2」Phase 3：`infer_
+fingering.py` 只有輸入本身是樂譜格式才會輸出真正的樂譜，PIG 的 `.txt`
+（Phase 1/2 分級用的 150 首曲子）只有音符事件，沒有記譜資訊，輸出會
+降級成純文字檔。選項 B（`piece_practice_view.py`，piano-roll 畫面）已經
+做出能動的版本；這支檔案是使用者比較偏好的選項 A：自己把音符資料轉成
+正式 MusicXML。
+
+**這支模組刻意寫成通用的**（吃任意 `INote` 序列，不綁定 PIG 格式）：
+同一個問題（音符事件→正式記譜）也是已經記錄的未來項目「app.py 對任意
+使用者演奏輸出樂譜」要解決的，寫一次兩邊都能用。
+
+方法：轉譜用 `music21`，標指法完全交給既有的 infer_fingering.py
+----
+用 `music21` 把音符事件量化成合理的音符時值、自動分小節、輸出 MusicXML
+——這段是新寫的，沒有現成的可以重用（這正是當初評估「選項 A 比選項 B
+難」的地方）。但**標指法這一步完全不重寫**：`pianoplayer.core.
+load_note_sequences` 讀 MusicXML 時，右手/左手取檔案裡第 0、第 1 個
+`<part>`（`AnnotateOptions` 的 `rpart=0`／`lpart=1` 預設值），所以只要
+用 `music21.stream.Score([rh_part, lh_part])` 組出「右手 part 在前、
+左手 part 在後」的 MusicXML，就能直接餵給 `infer_fingering.
+run_inference()`——沿用它完整、已測過的「讀樂譜→BiLSTM 推論→Viterbi
+解碼→寫回指法」流程，一行都不用改。
+
+⚠️ 誠實的已知限制
+----
+- **拍號固定 4/4**：PIG 沒有拍號資料，這是故意接受的簡化，不是每首曲子
+  原始拍號都對。
+- **時值是量化後的合理猜測，不是精確還原**：真實演奏有 rubato、時間不
+  工整，`seconds_per_quarter` 只是一個通用參考值（預設 0.5 秒＝一拍，
+  120bpm），量化結果可能跟原曲真正的記譜有出入。
+- **沒有表情記號**：強弱、圓滑線、踏板這些 PIG 資料本來就沒有。
+- **沒有數字可以驗證轉譜準不準**（不像 Phase 1 有已知難度排序可以對照）
+  ——PIG 本來就沒有正確答案樂譜可以比對，只能打開樂譜軟體肉眼核對音符
+  時值/小節/指法顯示合不合理，誠實列在驗證腳本的輸出說明裡。
+
+用法
+----
+  python transcribe_notes.py --piece-id 17 --output-dir transcribed_output/
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from fractions import Fraction
+
+from music21 import chord, clef, meter, note, stream
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from pianoplayer.scorereader import reader_PIG
+
+import infer_fingering
+from piece_difficulty import list_pig_pieces
+
+# 跟 piece_practice_view.py 同一個已知環境限制：infer_fingering.py 預設的
+# checkpoint 目錄在這台機器不存在，導去現有的正式 production checkpoint。
+infer_fingering.CHECKPOINT_DIR = os.path.join(os.path.dirname(__file__), "checkpoints_bilstm_hybrid")
+
+DEFAULT_SECONDS_PER_QUARTER = 0.5  # 120bpm 當通用參考值
+MIN_QUARTER_LENGTH = 0.125  # 最短允許的音符時值（32分音符），避免量化出 0 長度的音符
+
+
+def _group_into_chords(notes: list) -> list[list]:
+    """把 reader_PIG 讀出來的 INote 序列（已經依 time 排序）依 chordID 分組
+    ——同一組要合併成一個 music21 和弦，不能逐音插入同一個 Stream（那樣會
+    變成重疊的獨立聲部，不是和弦）。單音（非和弦）各自成一組。
+    """
+    groups: list[list] = []
+    seen_chord_ids: dict[int, int] = {}  # chordID -> groups 的索引
+    for n in notes:
+        if getattr(n, "isChord", False):
+            idx = seen_chord_ids.get(n.chordID)
+            if idx is None:
+                seen_chord_ids[n.chordID] = len(groups)
+                groups.append([n])
+            else:
+                groups[idx].append(n)
+        else:
+            groups.append([n])
+    return groups
+
+
+def notes_to_music21_part(
+    notes: list, clef_obj, seconds_per_quarter: float = DEFAULT_SECONDS_PER_QUARTER,
+) -> stream.Part:
+    """把一手的 INote 序列轉成 music21 Part（尚未量化/分小節，由呼叫端
+    對整個 Score 一起做，量化基準才會一致）。
+    """
+    part = stream.Part()
+    part.insert(0, clef_obj)
+
+    ordered = sorted(notes, key=lambda n: (n.time, n.pitch))
+    groups = _group_into_chords(ordered)
+
+    # 真實演奏常有「跨指/踏板」造成的音符時值重疊（前一個音還沒放開，
+    # 下一個音已經按下）——實測 PIG 資料裡就有這種情況。單聲部的五線譜
+    # 沒辦法表示重疊，而且 music21 匯出 MusicXML 時，重疊會讓它自動補的
+    # 休止符算出奇怪、無法對應任何音符記號的時值而直接拋例外
+    # （MusicXMLExportException: inexpressible durations，實測是補在
+    # 休止符上，不是音符本身）。做法：把每個音/和弦的時值裁到不超過下一個
+    # 音開始的時間點，消除重疊——這是記譜上常見的簡化（只保留「彈了多久
+    # 聽得出來」的時值，捨棄踏板延音的物理長度），不是量化誤差。
+    for i, group in enumerate(groups):
+        offset_q = group[0].time / seconds_per_quarter
+        raw_duration_q = max(n.duration for n in group) / seconds_per_quarter
+        if i + 1 < len(groups):
+            next_offset_q = groups[i + 1][0].time / seconds_per_quarter
+            raw_duration_q = min(raw_duration_q, max(0.0, next_offset_q - offset_q))
+        duration_q = max(MIN_QUARTER_LENGTH, raw_duration_q)
+        if len(group) == 1:
+            el = note.Note(int(group[0].pitch), quarterLength=duration_q)
+        else:
+            el = chord.Chord([int(n.pitch) for n in group], quarterLength=duration_q)
+        part.insert(offset_q, el)
+    return part
+
+
+def _snap_and_declip(score: stream.Score, grid: int = 16) -> None:
+    """實測踩到的坑：即使 `notes_to_music21_part()` 已經先裁掉重疊、
+    `quantize()` 也跑過，寫出 MusicXML 還是偶爾會在極少數音符上丟
+    `MusicXMLExportException: inexpressible durations`——追查後發現是
+    浮點數誤差：`quantize()` 內部用浮點數運算，量出來的時值理論上該是
+    乾淨的 1/16 分數，但實際存的可能是 `0.4999999999999998` 這種帶誤差
+    的浮點數，匯出 MusicXML 判斷「這是哪種音符記號」時沒那麼容忍誤差，
+    就被判定成「不存在的音符時值」。這裡用 `fractions.Fraction` 把每個
+    音符的 offset／時值強制捨入成精確的 1/`grid` 分數，徹底消除浮點誤差；
+    同時再裁一次相鄰音符的重疊（quantize 本身的捨入也可能重新造成一點點
+    重疊），兩個問題都是這次實測才發現，不是當初規劃時能預期到的細節。
+    """
+    for part in score.parts:
+        elements = sorted(part.recurse().notesAndRests, key=lambda e: e.offset)
+        for i, el in enumerate(elements):
+            snapped_off = Fraction(round(float(el.offset) * grid), grid)
+            part.setElementOffset(el, snapped_off)
+            snapped_dur = Fraction(round(float(el.duration.quarterLength) * grid), grid)
+            if i + 1 < len(elements):
+                next_off = Fraction(round(float(elements[i + 1].offset) * grid), grid)
+                snapped_dur = min(snapped_dur, max(Fraction(1, grid), next_off - snapped_off))
+            el.duration.quarterLength = max(Fraction(1, grid), snapped_dur)
+
+
+def transcribe_to_musicxml(
+    rh_notes: list, lh_notes: list, output_path: str,
+    time_signature: str = "4/4", seconds_per_quarter: float = DEFAULT_SECONDS_PER_QUARTER,
+) -> str:
+    """核心轉譜函式：純粹吃音符事件，不綁定 PIG 或任何特定來源——這是
+    之後要接「app.py 對任意使用者演奏輸出樂譜」那個未來項目時，直接
+    重用的入口。
+    """
+    rh_part = notes_to_music21_part(rh_notes, clef.TrebleClef(), seconds_per_quarter)
+    lh_part = notes_to_music21_part(lh_notes, clef.BassClef(), seconds_per_quarter)
+
+    # 實測踩到的坑：右手/左手最後一個音不一定同時結束（很正常，真實演奏
+    # 兩手收尾本來就不會剛好對齊），`makeMeasures()` 是各自獨立依自己的
+    # 總時長切小節，結果兩手的小節數會對不上（複雜曲子例如 Liszt 鐘實測
+    # 真的發生過：右手 21 小節、左手 19 小節），打開樂譜時兩手譜表會對不
+    # 齊。補一個休止符把較短的那手墊到跟較長的那手一樣長，兩手小節數才會
+    # 一致。
+    rh_end, lh_end = rh_part.highestTime, lh_part.highestTime
+    if rh_end < lh_end:
+        rh_part.insert(rh_end, note.Rest(quarterLength=lh_end - rh_end))
+    elif lh_end < rh_end:
+        lh_part.insert(lh_end, note.Rest(quarterLength=rh_end - lh_end))
+
+    score = stream.Score()
+    score.insert(0, rh_part)
+    score.insert(0, lh_part)
+
+    # 量化：把真實演奏的時間對齊到 16 分音符網格（暫不混三連音，先求穩定
+    # 輸出，三連音之後如果需要可以再加）。
+    score.quantize(quarterLengthDivisors=(4,), processOffsets=True, processDurations=True, inPlace=True)
+    _snap_and_declip(score)
+
+    for part in score.parts:
+        part.insert(0, meter.TimeSignature(time_signature))
+    # 量化後有些音符時值沒辦法直接對應到單一音符記號（例如橫跨拍子邊界的
+    # 時值），`makeMeasures()` 自己不會處理這種情況、直接丟例外
+    # （MusicXMLExportException: inexpressible durations）；`makeNotation()`
+    # 是完整流程（分小節＋把跨邊界的時值拆成連結線相連的多個音符＋聲部
+    # 梁柱），才能正確處理，不能只呼叫 makeMeasures()。
+    score.makeNotation(inPlace=True)
+
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    score.write("musicxml", fp=output_path)
+    return output_path
+
+
+def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_dir: str) -> dict:
+    if input_path is None:
+        if piece_id is None:
+            raise SystemExit("需要指定 --piece-id 或 --input 其中一個。")
+        pieces = list_pig_pieces()
+        match = next((p for p in pieces if p["piece_id"] == piece_id), None)
+        if match is None:
+            raise SystemExit(f"piece_id={piece_id} 不在 PIG 150 首曲子清單裡。")
+        input_path = match["file_path"]
+        name = f"{match['piece_id']}_{match['composer']}_{match['title']}".replace(" ", "_")
+    else:
+        name = os.path.splitext(os.path.basename(input_path))[0]
+
+    rh_notes = reader_PIG(input_path, 0)
+    lh_notes = reader_PIG(input_path, 1)
+    if not rh_notes and not lh_notes:
+        raise SystemExit(f"讀不到任何音符：{input_path}")
+
+    os.makedirs(output_dir, exist_ok=True)
+    transcribed_path = os.path.join(output_dir, f"{name}_transcribed.musicxml")
+    fingered_path = os.path.join(output_dir, f"{name}_fingered.xml")
+
+    transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path)
+    print(f"轉譜完成（尚未標指法）：{transcribed_path}")
+
+    infer_fingering.run_inference(transcribed_path, fingered_path)
+    print(f"已標好 AI 建議指法：{fingered_path}")
+
+    return {"transcribed": transcribed_path, "fingered": fingered_path}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--piece-id", type=int, default=None)
+    ap.add_argument("--input", default=None, help="直接給 PIG .txt 檔路徑（跟 --piece-id 擇一）")
+    ap.add_argument("--output-dir", default="transcribed_output")
+    args = ap.parse_args()
+
+    result = transcribe_pig_piece(args.piece_id, args.input, args.output_dir)
+    print(f"\n完成。用 MuseScore 或任何讀得懂 MusicXML 的軟體打開 {result['fingered']} 核對結果——"
+          "這次沒有數字可以驗證轉譜準不準，需要肉眼檢查音符時值/小節/指法顯示合不合理。")
+
+
+if __name__ == "__main__":
+    main()
