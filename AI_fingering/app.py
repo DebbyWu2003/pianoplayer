@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from key_grid_refine import black_key_correspondences, refine_calibration_for_frame, theoretical_black_notes
+from keyboard_auto_detect import detect_keyboard_corners
 from pianovam_finger_prototype import corners_from_meta
 from pig_pipeline import HAND_SIZE_FACTORS
 from pipeline import analyze
@@ -98,24 +99,49 @@ def find_first_usable_frame(video_path: str) -> tuple[np.ndarray | None, float]:
     return first_frame, 0.0
 
 
+def auto_detect_initial_points(frame_bgr: np.ndarray) -> tuple[list[tuple[float, float]], str]:
+    """研究方向 3（鍵盤自動偵測，`keyboard_auto_detect.py`）接進網頁介面：
+    影片載入／換校正畫面時自動跑一次，信心夠的話直接把 4 個角當起始猜測
+    畫出來，使用者不用每次都從零點——這是「自動偵測＋手動微調」的折中
+    方案，不是全自動取代手動：信心不足時老實回報、退回空白讓使用者從頭
+    手動點，不勉強給一個可能錯的猜測（跟 `keyboard_auto_detect.py` 本身
+    「偵測失敗就回傳 None」的設計一致）。
+
+    回傳 (起始角點列表，可能是空的；狀態說明文字)。
+    """
+    result = detect_keyboard_corners(frame_bgr)
+    if result["corners_px"] is None:
+        return [], f"ℹ️ 自動偵測鍵盤角點信心不足（{result['error']}），請依序手動點擊四個角。"
+    points = [(float(x), float(y)) for x, y in result["corners_px"]]
+    return points, (
+        f"✨ 已自動偵測鍵盤四角（信心 {result['confidence']:.2f}）。角點標錯的話，"
+        "直接在畫面上點一下正確位置，系統會把離你點擊處最近的那個角移過去——"
+        "不用全部重點；要整個重來請按「重新標記」。"
+    )
+
+
 def load_frame_at(video_path: str | None, seconds: float):
     if not video_path:
-        return None, None, []
+        return None, None, [], ""
     frame = extract_frame_at(video_path, seconds)
     if frame is None:
-        return None, None, []
-    return frame, frame, []
+        return None, None, [], ""
+    points, status = auto_detect_initial_points(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+    display = draw_points(frame, points) if points else frame
+    return display, frame, points, status
 
 
 def load_first_frame(video_path: str | None):
     if not video_path:
-        return None, None, [], gr.update(maximum=0, value=0)
+        return None, None, [], gr.update(maximum=0, value=0), ""
     frame, t = find_first_usable_frame(video_path)
     if frame is None:
-        return None, None, [], gr.update(maximum=0, value=0)
+        return None, None, [], gr.update(maximum=0, value=0), ""
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    points, status = auto_detect_initial_points(frame)
+    display = draw_points(rgb, points) if points else rgb
     duration = get_video_duration(video_path)
-    return rgb, rgb, [], gr.update(maximum=max(duration, t), value=t)
+    return display, rgb, points, gr.update(maximum=max(duration, t), value=t), status
 
 
 def on_image_click(raw_image: np.ndarray, points: list, evt: gr.SelectData):
@@ -123,12 +149,22 @@ def on_image_click(raw_image: np.ndarray, points: list, evt: gr.SelectData):
     已經畫過點的 `calib_image`——每次點擊都要在乾淨影格上重畫全部的點，不能
     疊加在上一次畫過的圖上，否則 `reset_points` 清空點列表後，舊的圓點還是
     會留在畫面上（因為畫面顯示的圖本身已經被畫過、回不去乾淨版本）。
+
+    已經有 4 個角時（不管是自動偵測填好的，還是手動點完的），點擊不再是
+    「加第 5 個點」，而是「把離點擊處最近的那個角移過去」——這是
+    `auto_detect_initial_points` 填好初始猜測後，使用者微調單一角點用的
+    互動方式（沒有做拖曳，用「點擊=重新定位最近的角」這個更簡單的手法
+    達到類似效果）。
     """
     if raw_image is None:
         return raw_image, points
+    click = (float(evt.index[0]), float(evt.index[1]))
     if len(points) >= 4:
+        nearest_idx = min(range(4), key=lambda i: (points[i][0] - click[0]) ** 2 + (points[i][1] - click[1]) ** 2)
+        points = list(points)
+        points[nearest_idx] = click
         return draw_points(raw_image, points), points
-    points = points + [(float(evt.index[0]), float(evt.index[1]))]
+    points = points + [click]
     return draw_points(raw_image, points), points
 
 
@@ -145,7 +181,7 @@ def draw_points(image: np.ndarray, points: list) -> np.ndarray:
 
 
 def reset_points(raw_image: np.ndarray | None):
-    return raw_image, []
+    return raw_image, [], "🔄 已清空角點，請依序手動點擊「左上→右上→右下→左下」四個角。"
 
 
 CLEAR_FRAME_SCAN_SECONDS = 10.0
@@ -380,11 +416,11 @@ def describe_key_grid_refine(key_grid_refine: dict) -> str:
 def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, top_n, auto_align_audio, auto_refine_keyboard):
     empty_raw = pd.DataFrame()
     if video_path is None or midi_path is None:
-        return "請先上傳影片跟 MIDI 檔。", None, None, empty_raw
+        return "請先上傳影片跟 MIDI 檔。", None, None, empty_raw, gr.update()
     if len(points) != 4:
         return (
             f"鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。",
-            None, None, empty_raw,
+            None, None, empty_raw, gr.update(),
         )
 
     calibration = {f"Point_{label}": f"{x:.0f}, {y:.0f}" for label, (x, y) in zip(CORNER_LABELS, points)}
@@ -402,7 +438,7 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
     if summary["n_transitions"] == 0:
         return (
             f"分析完成，但沒有足夠的高信心音符可以比對（可能是影片太短，或手部偵測不到）。\n\n{align_md}\n{key_grid_md}",
-            None, None, empty_raw,
+            None, None, empty_raw, gr.Tabs(selected=3),
         )
 
     pct = summary.get("cost_diff_pct")
@@ -471,7 +507,7 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
         top_df_display = top_df_display[["時間", "hand", "midi_note", "real_finger", "model_finger", "cost_diff"]]
         top_df_display.columns = ["影片時間", "手", "MIDI音高", "真實指法", "建議指法", "負擔差"]
 
-    return summary_md, top_df_display, result["detail"], top_df_raw
+    return summary_md, top_df_display, result["detail"], top_df_raw, gr.Tabs(selected=3)
 
 
 # 粉彩、圓角、友善字體——讓介面看起來柔和一點，不是冷冰冰的工程工具。
@@ -498,7 +534,31 @@ APP_CSS = """
     margin-bottom: 14px !important;
     box-shadow: 0 4px 16px rgba(0,0,0,0.06) !important;
 }
+/* 分頁標籤只當「目前在第幾頁」的指示燈，不給使用者直接點擊跳頁——只能用
+   頁面裡的「上一步／下一步」按鈕導覽。故意只用 CSS 擋點擊（不是用 Gradio
+   TabItem 的 interactive=False），因為 interactive=False 連「上一步／下一步」
+   按鈕觸發的 gr.Tabs(selected=...) 程式化跳頁也一起擋掉了（實測發現：按
+   下一步沒反應，點完影片卡在第一頁進不去鍵盤校正），CSS 的 pointer-events
+   只擋瀏覽器滑鼠事件，不影響 Gradio 自己的狀態更新，兩者不能用同一招。 */
+.tab-nav button, [role="tablist"] button {
+    pointer-events: none !important;
+    cursor: default !important;
+}
 """
+
+
+def validate_page1(video_path, midi_path):
+    """第 1 頁「下一步」：沒上傳齊影片＋MIDI 就不讓過，顯示提示、留在原頁。"""
+    if video_path is None or midi_path is None:
+        return gr.update(), "⚠️ 請先上傳影片跟 MIDI 檔，才能繼續下一步。"
+    return gr.Tabs(selected=1), ""
+
+
+def validate_page2(points):
+    """第 2 頁「下一步」：鍵盤校正沒點完 4 個角就不讓過。"""
+    if len(points) != 4:
+        return gr.update(), f"⚠️ 鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下），請先點完再繼續。"
+    return gr.Tabs(selected=2), ""
 
 
 def build_app() -> gr.Blocks:
@@ -507,94 +567,142 @@ def build_app() -> gr.Blocks:
             "# 🎹 指法小教練\n"
             "上傳你彈奏的影片（正上方俯拍、看得到完整 88 鍵）跟對應的 MIDI 檔，"
             "系統會比對「你實際彈的手指」跟「AI 建議的手指」，告訴你兩種彈法誰比較輕鬆、差在哪裡。\n"
-            "只要做一次鍵盤校正（點 4 個角），照著下面 5 個步驟做就可以了！"
+            "照著下面 4 個分頁依序做：上傳 → 鍵盤校正 → 分析設定 → 看結果。"
         )
         points_state = gr.State([])
         raw_image_state = gr.State(None)  # 沒被畫過點的乾淨原始影格，reset/重畫都從這裡取用
+        top_divergent_raw_state = gr.State(pd.DataFrame())  # 保留原始 onset 秒數，給點列跳轉用
 
-        with gr.Group(elem_classes="step-card"):
-            with gr.Row():
-                video_input = gr.Video(label="📹 1. 上傳影片")
-                midi_input = gr.File(label="🎵 2. 上傳 MIDI 檔", file_types=[".mid", ".midi"])
+        with gr.Tabs() as tabs:
+            with gr.TabItem("① 上傳影片與 MIDI", id=0):
+                with gr.Group(elem_classes="step-card"):
+                    with gr.Row():
+                        video_input = gr.Video(label="📹 上傳影片")
+                        midi_input = gr.File(label="🎵 上傳 MIDI 檔", file_types=[".mid", ".midi"])
+                page1_warning = gr.Markdown()
+                next_btn_1 = gr.Button("下一步：鍵盤校正 →", variant="primary")
 
-        with gr.Group(elem_classes="step-card"):
-            gr.Markdown("### 📍 3. 鍵盤校正：依序點擊「左上→右上→右下→左下」四個角")
-            with gr.Row():
-                calib_image = gr.Image(label="點擊鍵盤四角", interactive=False)
-                reset_btn = gr.Button("🔄 重新標記")
-            calib_time_slider = gr.Slider(
-                0, 1, value=0, step=0.1,
-                label="🎞️ 校正畫面的時間點（秒）",
-                info="系統會自動跳過一開始的黑畫面；如果畫面還是看不到鍵盤（手擋住、角度還沒拍好等），"
-                "拖這個滑桿換一個時間點的畫面再校正。",
-            )
-            gr.Markdown(
-                "點完第 4 個角之後，系統會**自動**掃描開頭幾秒找一個鍵盤沒被擋住（例如還在擺手機/"
-                "樂譜）的畫面、並預覽鍵盤切分結果，不用自己按按鈕。下面兩個按鈕是手動重跑用的"
-                "（例如改用滑桿調過畫面之後，想重新掃描/預覽一次）。"
-            )
-            find_clear_frame_btn = gr.Button("🔎 重新掃描更清楚的畫面＋預覽")
-            preview_key_grid_btn = gr.Button("🔍 只重新預覽（不重新掃描）")
-            key_grid_status = gr.Markdown()
-            with gr.Row():
-                key_grid_green = gr.Image(label="🟢 白鍵中心", interactive=False)
-                key_grid_cyan = gr.Image(label="🔵 白鍵邊界", interactive=False)
-                key_grid_orange = gr.Image(label="🟠 黑鍵中心", interactive=False)
+            with gr.TabItem("② 鍵盤校正", id=1):
+                with gr.Group(elem_classes="step-card"):
+                    gr.Markdown("### 📍 依序點擊「左上→右上→右下→左下」四個角")
+                    with gr.Row():
+                        calib_image = gr.Image(label="點擊鍵盤四角", interactive=False)
+                        reset_btn = gr.Button("🔄 重新標記")
+                    calib_auto_status = gr.Markdown()
+                    calib_time_slider = gr.Slider(
+                        0, 1, value=0, step=0.1,
+                        label="🎞️ 校正畫面的時間點（秒）",
+                        info="系統會自動跳過一開始的黑畫面；如果畫面還是看不到鍵盤（手擋住、角度還沒拍好等），"
+                        "拖這個滑桿換一個時間點的畫面再校正。",
+                    )
+                    gr.Markdown(
+                        "點完第 4 個角之後，系統會**自動**掃描開頭幾秒找一個鍵盤沒被擋住（例如還在擺手機/"
+                        "樂譜）的畫面、並預覽鍵盤切分結果，不用自己按按鈕。下面兩個按鈕是手動重跑用的"
+                        "（例如改用滑桿調過畫面之後，想重新掃描/預覽一次）。"
+                    )
+                    find_clear_frame_btn = gr.Button("🔎 重新掃描更清楚的畫面＋預覽")
+                    preview_key_grid_btn = gr.Button("🔍 只重新預覽（不重新掃描）")
+                    key_grid_status = gr.Markdown()
+                    with gr.Row():
+                        key_grid_green = gr.Image(label="🟢 白鍵中心", interactive=False)
+                        key_grid_cyan = gr.Image(label="🔵 白鍵邊界", interactive=False)
+                        key_grid_orange = gr.Image(label="🟠 黑鍵中心", interactive=False)
+                page2_warning = gr.Markdown()
+                with gr.Row():
+                    back_btn_2 = gr.Button("← 上一步")
+                    next_btn_2 = gr.Button("下一步：分析設定 →", variant="primary")
 
-        video_input.change(
-            load_first_frame, inputs=video_input,
-            outputs=[calib_image, raw_image_state, points_state, calib_time_slider],
-        )
-        reset_btn.click(reset_points, inputs=raw_image_state, outputs=[calib_image, points_state])
-        calib_time_slider.release(
-            load_frame_at, inputs=[video_input, calib_time_slider],
-            outputs=[calib_image, raw_image_state, points_state],
-        )
+            with gr.TabItem("③ 分析設定", id=2):
+                with gr.Group(elem_classes="step-card"):
+                    with gr.Row():
+                        hand_size_mode = gr.Dropdown(
+                            HAND_SIZE_CHOICES, value="auto",
+                            label="✋ 手掌大小",
+                            info="auto 會自動從影片估計；分析完後下方會告訴你估計出的實際公分跟尺寸，下次可以直接選，不用再等。",
+                        )
+                        min_confidence = gr.Slider(
+                            0.5, 1.0, value=0.8, step=0.05,
+                            label="🔍 信心門檻",
+                            info="系統判斷『這個音是哪根手指彈的』有多確定，要超過這個門檻才拿來比對。"
+                            "調高＝只用很有把握的音符，比對次數變少但更準；調低＝比對次數變多，但可能混入誤判。新手用預設值就好。",
+                        )
+                        top_n = gr.Slider(
+                            5, 30, value=15, step=1,
+                            label="📋 列出前 N 個最偏離的音符",
+                            info="結果會列出「你跟 AI 建議差最多」的音符，方便你快速找到最值得注意的地方。",
+                        )
+                    with gr.Row():
+                        auto_align_audio = gr.Checkbox(
+                            value=True,
+                            label="🎧 自動對齊影片音軌與 MIDI 時間",
+                            info="開啟後系統會比對影片的聲音跟 MIDI 音符時間，自動抓出兩者的時間差，"
+                            "不用自己剪片剪到同一個起始點。影片要錄到聲音才能用；偵測失敗會自動退回"
+                            "「假設兩者已經同步」、不會中斷分析，結果裡會說明對齊得好不好。",
+                        )
+                        auto_refine_keyboard = gr.Checkbox(
+                            value=True,
+                            label="📐 自動修正鍵盤切分誤差",
+                            info="開啟後系統會從校正畫面自動偵測真實黑鍵位置，修正鍵盤幾何模型在最低音/"
+                            "最高音附近的系統性誤差（驗證後平均誤差降低約 36~54%）。黑鍵被擋住偵測不到時"
+                            "會自動退回原本的模型，不會中斷分析。",
+                        )
+                with gr.Row():
+                    back_btn_3 = gr.Button("← 上一步")
+                    analyze_btn = gr.Button("✨ 開始分析", variant="primary")
+                analysis_status = gr.Markdown()
 
-        with gr.Group(elem_classes="step-card"):
-            with gr.Row():
-                hand_size_mode = gr.Dropdown(
-                    HAND_SIZE_CHOICES, value="auto",
-                    label="✋ 4. 手掌大小",
-                    info="auto 會自動從影片估計；分析完後下方會告訴你估計出的實際公分跟尺寸，下次可以直接選，不用再等。",
-                )
-                min_confidence = gr.Slider(
-                    0.5, 1.0, value=0.8, step=0.05,
-                    label="🔍 信心門檻",
-                    info="系統判斷『這個音是哪根手指彈的』有多確定，要超過這個門檻才拿來比對。"
-                    "調高＝只用很有把握的音符，比對次數變少但更準；調低＝比對次數變多，但可能混入誤判。新手用預設值就好。",
-                )
-                top_n = gr.Slider(
-                    5, 30, value=15, step=1,
-                    label="📋 列出前 N 個最偏離的音符",
-                    info="結果會列出「你跟 AI 建議差最多」的音符，方便你快速找到最值得注意的地方。",
-                )
-            with gr.Row():
-                auto_align_audio = gr.Checkbox(
-                    value=True,
-                    label="🎧 自動對齊影片音軌與 MIDI 時間",
-                    info="開啟後系統會比對影片的聲音跟 MIDI 音符時間，自動抓出兩者的時間差，"
-                    "不用自己剪片剪到同一個起始點。影片要錄到聲音才能用；偵測失敗會自動退回"
-                    "「假設兩者已經同步」、不會中斷分析，結果裡會說明對齊得好不好。",
-                )
-                auto_refine_keyboard = gr.Checkbox(
-                    value=True,
-                    label="📐 自動修正鍵盤切分誤差",
-                    info="開啟後系統會從校正畫面自動偵測真實黑鍵位置，修正鍵盤幾何模型在最低音/"
-                    "最高音附近的系統性誤差（驗證後平均誤差降低約 36~54%）。黑鍵被擋住偵測不到時"
-                    "會自動退回原本的模型，不會中斷分析。",
-                )
+            with gr.TabItem("④ 分析結果", id=3):
+                with gr.Group(elem_classes="step-card"):
+                    summary_output = gr.Markdown()
+                    top_divergent_output = gr.Dataframe(label="📊 最偏離的音符")
+                    gr.Markdown("👆 **點表格裡任何一列**，下面會直接顯示那一刻的畫面、並把預覽影片跳到那個時間點——不用自己在影片裡慢慢找。")
+                    with gr.Row():
+                        preview_frame = gr.Image(label="📸 那一刻的畫面", interactive=False)
+                        preview_video = gr.Video(label="🎯 預覽（已跳到選中的時間點）", interactive=False)
+                    preview_caption = gr.Markdown()
+                detail_output = gr.Dataframe(label="逐音符明細", visible=False)
+                back_btn_4 = gr.Button("← 回到分析設定")
 
-        preview_key_grid_btn.click(
-            preview_key_grid,
-            inputs=[video_input, raw_image_state, points_state, auto_refine_keyboard],
-            outputs=[key_grid_green, key_grid_cyan, key_grid_orange, key_grid_status],
-        )
+        # ---- 分頁導覽 ----
+        next_btn_1.click(validate_page1, inputs=[video_input, midi_input], outputs=[tabs, page1_warning])
+        back_btn_2.click(lambda: (gr.Tabs(selected=0), ""), outputs=[tabs, page1_warning])
+        next_btn_2.click(validate_page2, inputs=points_state, outputs=[tabs, page2_warning])
+        back_btn_3.click(lambda: (gr.Tabs(selected=1), ""), outputs=[tabs, page2_warning])
+        back_btn_4.click(lambda: gr.Tabs(selected=2), outputs=tabs)
 
         calib_grid_outputs = [
             calib_image, raw_image_state, calib_time_slider,
             key_grid_green, key_grid_cyan, key_grid_orange, key_grid_status,
         ]
+
+        # ---- 第 1 頁：上傳 ----
+        video_input.change(
+            load_first_frame, inputs=video_input,
+            outputs=[calib_image, raw_image_state, points_state, calib_time_slider, calib_auto_status],
+        ).then(
+            # 自動偵測如果信心夠、4 個角已經填好了，直接接著掃清楚畫面＋預覽鍵位格線，
+            # 不用逼使用者手動點一下才觸發；`auto_calibrate_and_preview` 內部本來就會在
+            # 角點不滿 4 個時直接跳過（只顯示提示），所以這裡無條件接上是安全的。
+            auto_calibrate_and_preview,
+            inputs=[video_input, points_state, auto_refine_keyboard],
+            outputs=calib_grid_outputs,
+        )
+
+        # ---- 第 2 頁：鍵盤校正 ----
+        reset_btn.click(reset_points, inputs=raw_image_state, outputs=[calib_image, points_state, calib_auto_status])
+        calib_time_slider.release(
+            load_frame_at, inputs=[video_input, calib_time_slider],
+            outputs=[calib_image, raw_image_state, points_state, calib_auto_status],
+        ).then(
+            auto_calibrate_and_preview,
+            inputs=[video_input, points_state, auto_refine_keyboard],
+            outputs=calib_grid_outputs,
+        )
+        preview_key_grid_btn.click(
+            preview_key_grid,
+            inputs=[video_input, raw_image_state, points_state, auto_refine_keyboard],
+            outputs=[key_grid_green, key_grid_cyan, key_grid_orange, key_grid_status],
+        )
         # 點完第 4 個角自動觸發掃描＋預覽，不用使用者自己按按鈕；前 3 下點擊時
         # points 還沒滿 4 個，auto_calibrate_and_preview 內部會判斷、直接跳過
         # （只顯示「還沒點完」的提示），不會真的跑掃描，成本很低。
@@ -611,27 +719,42 @@ def build_app() -> gr.Blocks:
             outputs=calib_grid_outputs,
         )
 
-        analyze_btn = gr.Button("✨ 5. 開始分析", variant="primary")
-        top_divergent_raw_state = gr.State(pd.DataFrame())  # 保留原始 onset 秒數，給下面點列跳轉用
-        with gr.Group(elem_classes="step-card"):
-            summary_output = gr.Markdown()
-            top_divergent_output = gr.Dataframe(label="📊 最偏離的音符")
-            gr.Markdown("👆 **點表格裡任何一列**，下面會直接顯示那一刻的畫面、並把預覽影片跳到那個時間點——不用自己在影片裡慢慢找。")
-            with gr.Row():
-                preview_frame = gr.Image(label="📸 那一刻的畫面", interactive=False)
-                preview_video = gr.Video(label="🎯 預覽（已跳到選中的時間點）", interactive=False)
-            preview_caption = gr.Markdown()
-        detail_output = gr.Dataframe(label="逐音符明細", visible=False)
-
+        # ---- 第 3 頁：分析設定 → 跑完自動跳到第 4 頁看結果 ----
+        # 跳到第 4 頁這個動作直接由 run_analysis 的回傳值驅動（見函式最後一個
+        # 回傳值），不透過額外的 .then() 鏈——分析本身可能跑好幾分鐘，鏈越長
+        # 越容易中間哪一環沒接上就不會跳頁，直接讓同一次 click 的輸出裡包含
+        # 跳頁指令最可靠。
+        #
+        # analysis_status 這個提示訊息故意放在第 3 頁（分析設定）本身，不是
+        # 第 4 頁——run_analysis 的輸出元件（summary_output 等）全部在第 4
+        # 頁，使用者按下開始分析的當下人還在第 3 頁，如果沒有任何東西在
+        # 「使用者看得到的這一頁」顯示「正在跑」，分析本身（手部追蹤＋模型
+        # 推論，實測通常要幾分鐘）就會讓畫面看起來像卡住，即使後端正常在跑。
+        #
+        # 按下去立刻把 analyze_btn 設成 interactive=False、跑完才恢復：
+        # 實測發現沒有這層防呆時，使用者因為看不到任何提示、以為第一次點擊
+        # 沒生效而連點好幾次，會讓好幾次 run_analysis 同時在背景搶資源
+        # （同時佔用 MediaPipe/模型，互相卡住），比單純「分析本身比較慢」
+        # 更難排查——log 裡出現兩組「載入模型」的訊息就是這樣抓到的。
         analyze_btn.click(
+            lambda: (
+                gr.update(interactive=False),
+                "⏳ **分析中，請稍候...**（影片手部追蹤＋模型推論，通常需要幾分鐘，"
+                "請不要重複點擊、也不要關閉或重新整理頁面，跑完會自動跳到「分析結果」分頁）",
+            ),
+            outputs=[analyze_btn, analysis_status],
+        ).then(
             run_analysis,
             inputs=[video_input, midi_input, points_state, hand_size_mode, min_confidence, top_n, auto_align_audio, auto_refine_keyboard],
-            outputs=[summary_output, top_divergent_output, detail_output, top_divergent_raw_state],
+            outputs=[summary_output, top_divergent_output, detail_output, top_divergent_raw_state, tabs],
+        ).then(
+            lambda: (gr.update(interactive=True), ""), outputs=[analyze_btn, analysis_status],
         ).then(
             lambda: (None, gr.update(value=None), ""),
             outputs=[preview_frame, preview_video, preview_caption],
         )
 
+        # ---- 第 4 頁：結果 ----
         top_divergent_output.select(
             on_divergent_row_select,
             inputs=[video_input, top_divergent_raw_state],
