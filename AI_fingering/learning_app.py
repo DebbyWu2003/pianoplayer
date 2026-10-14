@@ -95,7 +95,7 @@ def on_generate_score(piece_id: int | None):
     if piece_id is None:
         return None, "請先選一首曲子。"
     result = transcribe_pig_piece(piece_id, None, PREVIEW_DIR)
-    return result["fingered"], f"✅ 已產生標好指法的樂譜：{os.path.basename(result['fingered'])}（可以下載用 MuseScore 等軟體打開）"
+    return result["pdf"], f"✅ 已產生標好指法的樂譜 PDF：{os.path.basename(result['pdf'])}（可以直接打開，不用另外裝軟體）"
 
 
 def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence):
@@ -134,7 +134,10 @@ def build_app() -> gr.Blocks:
         gr.Markdown(
             "# 🎹 循序漸進學習\n"
             "依難度從簡單到困難練習曲子：選一首已解鎖的曲子看 AI 建議指法的練習畫面，"
-            "練完上傳自己彈奏的影片跟 MIDI，符合率達標就解鎖下一首。"
+            "練完上傳自己彈奏的影片跟 MIDI，符合率達標就解鎖下一首。\n\n"
+            "想直接比對任意一段演奏（不限這份曲目清單）？👉 "
+            "<a href=\"http://127.0.0.1:7860\" target=\"_blank\">前往指法小教練</a>"
+            "（需要先另外啟動 `app.py`）"
         )
 
         piece_id_state = gr.State(None)
@@ -152,7 +155,7 @@ def build_app() -> gr.Blocks:
                         with gr.Column():
                             generate_score_btn = gr.Button("📄 產生正式樂譜（MusicXML）")
                             score_status = gr.Markdown()
-                            score_file = gr.File(label="下載標好指法的樂譜")
+                            score_file = gr.File(label="下載標好指法的樂譜（PDF）")
                     start_test_btn = gr.Button("✨ 開始測驗 →", variant="primary", interactive=False)
 
             with gr.TabItem("② 上傳與測驗", id=1):

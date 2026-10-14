@@ -523,6 +523,38 @@ Phase 5、選單裡第一首解鎖的曲子（Bach,《法國組曲》第 5 號�
 `learning_app_previews/`／`learning_progress.json`，執行期產物跟個人
 進度不宜提交）。
 
+### Phase 5 後續優化（2026-10-14，使用者實際操作後提出的三個問題）
+
+使用者實際在瀏覽器點過一輪之後提出三個問題，兩個直接動手補上：
+
+1. **兩個系統之間沒有互相連結**：`app.py`（7860）跟 `learning_app.py`
+   （7861）是兩個分開啟動的網頁，原本沒有路可以互跳。兩邊首頁文字各加
+   一行超連結互指對方（純 HTML `<a>`，不影響任何既有邏輯/狀態）。
+2. **樂譜原本是 MusicXML，使用者要自己找軟體開**：新增
+   `transcribe_notes.render_musicxml_to_pdf()`——用 `verovio`（樂譜排版
+   引擎，渲染成 SVG）+ `svglib`/`reportlab`（純 Python，不需要另外安裝
+   MuseScore 等外部軟體）把 SVG 轉成多頁 PDF。`transcribe_pig_piece()`
+   現在順便產生 PDF（回傳 dict 多一個 `"pdf"` 鍵），`learning_app.py`
+   「產生正式樂譜」按鈕改成直接給 PDF 下載。新增依賴：`verovio`、
+   `svglib`、`reportlab`（都已加進 `requirements.txt`）。驗證：用 Phase 5
+   抓到有 bug 的那首曲子（piece 8，Bach 法國組曲）重新產生，PDF 正確
+   顯示兩頁、音符時值/連結線/指法數字都對。
+3. **分頁②測驗時比對的「指法」到底是什麼**（使用者提出的釐清問題，
+   不是要修的東西）：系統裡有三種「指法」容易搞混——PIG 原始人工標註
+   （只拿來訓練模型，使用者從頭到尾看不到）、**AI 模型建議指法**（分頁①
+   練習樂譜/piano-roll 顯示的，也是分頁②拿來當比對基準的）、使用者
+   實際彈奏指法（只有分頁②上傳影片後才算得出來，從影片偵測）。分頁①
+   的練習內容 = 分頁②比對的目標，兩邊一致，不是各自獨立的兩套邏輯。
+   **這也再次確認了使用者反映的真實限制**：測驗需要「俯拍影片 + 同步
+   MIDI」，這是整個系統從最初設計就有的前提（不是學習系統新增的要求），
+   沒有 MIDI 鋼琴/電鋼琴＋攝影機組合就沒辦法產生測驗用的資料，跟
+   `video_fingering_system_plan_2026-09-20.md` §13 Phase 10 Step B
+   當初卡住的原因相同。
+
+**產出檔案**：`AI_fingering/app.py`（只加了一行連結）、
+`AI_fingering/learning_app.py`、`AI_fingering/transcribe_notes.py`、
+`AI_fingering/requirements.txt`。
+
 ---
 
 ## 未來項目（已確認要做，但刻意排在之後，這次不動手）

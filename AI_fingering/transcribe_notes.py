@@ -48,9 +48,14 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 from fractions import Fraction
 
+import verovio
 from music21 import chord, clef, meter, note, stream
+from reportlab.graphics import renderPDF
+from reportlab.pdfgen import canvas as pdf_canvas
+from svglib.svglib import svg2rlg
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
@@ -194,6 +199,39 @@ def transcribe_to_musicxml(
     return output_path
 
 
+VEROVIO_OPTIONS = {"pageWidth": 2200, "scale": 40, "adjustPageHeight": True}
+
+
+def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
+    """把 MusicXML 轉成使用者可以直接下載、不用另外裝 MuseScore 的 PDF。
+
+    用 `verovio`（樂譜排版引擎）把 MusicXML 畫成 SVG（可能好幾頁），再用
+    `svglib` + `reportlab` 把每頁 SVG 轉成 PDF 的一頁——這兩個都是純
+    Python 套件，不需要額外安裝 MuseScore 或任何外部程式，使用者下載到
+    PDF 後直接能看/列印，不用自己找軟體轉檔。
+    """
+    tk = verovio.toolkit()
+    if not tk.loadFile(musicxml_path):
+        raise RuntimeError(f"verovio 讀不懂這份樂譜：{musicxml_path}")
+    tk.setOptions(VEROVIO_OPTIONS)
+    tk.redoLayout()
+    n_pages = tk.getPageCount()
+
+    os.makedirs(os.path.dirname(pdf_path) or ".", exist_ok=True)
+    c = pdf_canvas.Canvas(pdf_path)
+    with tempfile.TemporaryDirectory(prefix="score_pdf_") as tmpdir:
+        for i in range(1, n_pages + 1):
+            svg_path = os.path.join(tmpdir, f"page_{i}.svg")
+            with open(svg_path, "w", encoding="utf-8") as f:
+                f.write(tk.renderToSVG(i))
+            drawing = svg2rlg(svg_path)
+            c.setPageSize((drawing.width, drawing.height))
+            renderPDF.draw(drawing, c, 0, 0)
+            c.showPage()
+    c.save()
+    return pdf_path
+
+
 def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_dir: str) -> dict:
     if input_path is None:
         if piece_id is None:
@@ -215,6 +253,7 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
     os.makedirs(output_dir, exist_ok=True)
     transcribed_path = os.path.join(output_dir, f"{name}_transcribed.musicxml")
     fingered_path = os.path.join(output_dir, f"{name}_fingered.xml")
+    pdf_path = os.path.join(output_dir, f"{name}_fingered.pdf")
 
     transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path)
     print(f"轉譜完成（尚未標指法）：{transcribed_path}")
@@ -222,7 +261,10 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
     infer_fingering.run_inference(transcribed_path, fingered_path)
     print(f"已標好 AI 建議指法：{fingered_path}")
 
-    return {"transcribed": transcribed_path, "fingered": fingered_path}
+    render_musicxml_to_pdf(fingered_path, pdf_path)
+    print(f"已產生可直接下載的 PDF：{pdf_path}")
+
+    return {"transcribed": transcribed_path, "fingered": fingered_path, "pdf": pdf_path}
 
 
 def main() -> None:
@@ -233,7 +275,8 @@ def main() -> None:
     args = ap.parse_args()
 
     result = transcribe_pig_piece(args.piece_id, args.input, args.output_dir)
-    print(f"\n完成。用 MuseScore 或任何讀得懂 MusicXML 的軟體打開 {result['fingered']} 核對結果——"
+    print(f"\n完成。可以直接打開 {result['pdf']}（PDF，不用另外裝軟體），"
+          f"或用 MuseScore 之類的軟體打開 {result['fingered']}（MusicXML，可編輯）核對結果——"
           "這次沒有數字可以驗證轉譜準不準，需要肉眼檢查音符時值/小節/指法顯示合不合理。")
 
 
