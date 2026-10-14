@@ -12,3 +12,8 @@ pianovam_sample/
 pianovam_sample_ownextract/
 # 下載的 MediaPipe 手部偵測模型檔（第三方二進位，可重新下載）
 mediapipe_models/
+
+# 使用者自己拍的手掌大小驗證素材（真人影片/量測數據，個人資料不宜提交）
+hand_span_ground_truth.csv
+hand_span_validation.csv
+*.own_handskeleton.json

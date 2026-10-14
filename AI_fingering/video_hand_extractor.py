@@ -152,7 +152,7 @@ def extract(video_path: str, output_path: str, max_frames: int | None = None) ->
             print(f"  已處理 {frame_idx}/{total_frames} 影格...")
 
     cap.release()
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(output, f)
 
