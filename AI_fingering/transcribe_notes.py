@@ -209,8 +209,21 @@ def render_musicxml_to_pdf(musicxml_path: str, pdf_path: str) -> str:
     `svglib` + `reportlab` 把每頁 SVG 轉成 PDF 的一頁——這兩個都是純
     Python 套件，不需要額外安裝 MuseScore 或任何外部程式，使用者下載到
     PDF 後直接能看/列印，不用自己找軟體轉檔。
+
+    ⚠️ 實測踩到的坑：單獨跑這支腳本沒問題，但從 `learning_app.py`（Gradio）
+    的按鈕觸發時會失敗，錯誤是「Bravura/Leipzig font could not be
+    loaded」——verovio 預設**自動偵測**字型/符號資源的路徑
+    （`getResourcePath()`），這個自動偵測在 Gradio 把這支函式丟到背景
+    worker thread 執行時會失效（不是檔案真的不見了，`getResourcePath()`
+    在一般情況下指到的路徑是存在的），推測是 verovio 這個 C++ 擴充套件的
+    資源初始化邏輯跟呼叫它的 thread/working directory context 有關，不是
+    單純「有沒有裝」的問題。修法：**不依賴自動偵測，每次都明確指定**
+    `verovio` 套件安裝位置底下的 `data/` 資料夾，不管從哪個 thread 呼叫
+    結果都一樣。
     """
     tk = verovio.toolkit()
+    resource_path = os.path.join(os.path.dirname(verovio.__file__), "data")
+    tk.setResourcePath(resource_path)
     if not tk.loadFile(musicxml_path):
         raise RuntimeError(f"verovio 讀不懂這份樂譜：{musicxml_path}")
     tk.setOptions(VEROVIO_OPTIONS)

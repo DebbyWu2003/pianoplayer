@@ -539,6 +539,19 @@ Phase 5、選單裡第一首解鎖的曲子（Bach,《法國組曲》第 5 號�
    `svglib`、`reportlab`（都已加進 `requirements.txt`）。驗證：用 Phase 5
    抓到有 bug 的那首曲子（piece 8，Bach 法國組曲）重新產生，PDF 正確
    顯示兩頁、音符時值/連結線/指法數字都對。
+
+   **⚠️ 使用者實際在網頁上點按鈕時抓到第二個真 bug**：這支函式單獨執行
+   （命令列直接跑）完全沒問題，但從 `learning_app.py` 的按鈕觸發時失敗，
+   錯誤是「Bravura/Leipzig font could not be loaded」，`verovio` 讀取
+   樂譜檔案直接回傳失敗。追查發現 `verovio` 預設**自動偵測**字型資源
+   路徑（`getResourcePath()`），這個自動偵測在 Gradio 把函式丟到背景
+   worker thread 執行時會失效——不是檔案真的遺失（`getResourcePath()`
+   在一般情況下指到的路徑本身是存在的），是 C++ 擴充套件的資源初始化
+   跟呼叫的 thread/working directory context 有關。用 `threading.Thread`
+   直接重現這個情境確認問題存在，修法是**不依賴自動偵測，每次都明確
+   指定**套件安裝路徑底下的 `data/` 資料夾（`tk.setResourcePath(...)`），
+   不管從哪個 thread 呼叫結果都一樣。修完後用同一個 `threading.Thread`
+   測試重現過程再跑一次，確認背景執行緒底下也能正確產生完整 PDF。
 3. **分頁②測驗時比對的「指法」到底是什麼**（使用者提出的釐清問題，
    不是要修的東西）：系統裡有三種「指法」容易搞混——PIG 原始人工標註
    （只拿來訓練模型，使用者從頭到尾看不到）、**AI 模型建議指法**（分頁①
