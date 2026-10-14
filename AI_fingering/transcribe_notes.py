@@ -208,15 +208,37 @@ def transcribe_to_musicxml(
     return output_path
 
 
+A4_WIDTH_UNITS = 2100   # A4 寬 21cm，verovio 的單位是 1/10mm
+A4_HEIGHT_UNITS = 2970  # A4 高 29.7cm
+
+# ⚠️ 實測踩到的坑（這是「字還是偏小」這個問題真正的根因，花了一輪才
+# 抓到）：一開始以為 verovio 的 `scale` 選項就是「放大音符」，但實測
+# 發現調大 `scale`（40→100→130）之後，PDF 看起來完全沒變——使用者直接
+# 用瀏覽器開 SVG 檔案時有看到變大，但轉成 PDF 就沒有了。追查發現
+# `scale` 其實是把「頁面本身＋裡面的內容」一起等比例放大（連 verovio
+# 回傳的 SVG 宣告的像素寬高都會跟著 `scale` 變大，例如 scale=130 時
+# 頁面會從 2100px 變成 2730px），但音符相對頁面的比例完全沒變（用
+# `renderToSVG()` 輸出比對「每行塞幾個小節」，scale=40/100/130 答案都是
+# 20 個小節沒有改變）。而我們後面轉 PDF 一定會把整張圖等比例縮放回
+# 「真正 A4 紙張大小」（見 `render_musicxml_to_pdf()` 的 `scale_factor`
+# 那段）——縮放回固定的真實尺寸時，`scale` 造成的像素膨脹會被完全抵銷，
+# 淨效果等於沒做。真正能讓音符「相對頁面」變大的做法，是讓 verovio
+# 誤以為頁面比真正的 A4 還要小（`pageWidth`/`pageHeight` 都乘上
+# `NOTATION_ZOOM`<1）——音符在 verovio 自己的排版單位裡絕對大小不變，
+# 但在這個「變小的頁面」裡佔的比例變大了；最後轉 PDF 時一樣把這個結果
+# 等比例拉伸回真正的 A4 尺寸，音符就會跟著一起被拉大。
+NOTATION_ZOOM = 0.8  # 實測：這首 Bach 每行塞的小節數從 20 個降到 14 個
+# （放大約 1.4 倍），頁數沒有增加（還是 2 頁）；`scale` 改回 100 的
+# 標準值即可，它不影響「相對頁面的大小」，加大沒有意義。
+
 VEROVIO_OPTIONS = {
-    "pageWidth": 2100,   # A4 寬 21cm，verovio 的單位是 1/10mm
-    "pageHeight": 2970,  # A4 高 29.7cm
+    "pageWidth": round(A4_WIDTH_UNITS * NOTATION_ZOOM),
+    "pageHeight": round(A4_HEIGHT_UNITS * NOTATION_ZOOM),
     # 刻意不開 adjustPageHeight：原本開著的時候，verovio 會把頁面高度
     # 縮到剛好符合樂譜內容，樂譜沒塞滿最後一頁時，PDF 那一頁就只有內容
     # 那麼高、沒有多出來的空白——使用者反應列印出來不是一張完整的 A4。
     # 關掉之後頁面高度永遠固定在 A4 高度，內容塞不滿的地方自然留白。
-    "scale": 130,  # verovio 標準記譜大小是 100；原本設 40 太小，改 100 後
-    # 使用者實測還是覺得偏小，再加大到 130（這首 Bach 測過 2 頁不變）。
+    "scale": 100,
     "header": "none",  # 關掉 verovio 自己會畫的那個小標題佔位文字（沒設標題時
     # 會顯示成 "1 Fragment" 之類的預設字樣）——標題/作曲家這裡改成完全自己用
     # reportlab 畫（見 render_musicxml_to_pdf() 說明），不需要 verovio 再畫一次。
