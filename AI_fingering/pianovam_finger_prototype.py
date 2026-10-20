@@ -79,6 +79,20 @@ MEDIAPIPE_HAND_LABEL_SWAP = {"Left": "Right", "Right": "Left"}
 # 一個白鍵佔的正規化寬度容忍範圍（用來判斷指尖是否「落在」目標鍵位）
 HIT_TOLERANCE_KEYS = 0.6  # 容忍 0.6 個白鍵寬度的誤差
 
+# 2026-10-20：拿 PianoVAM v1.2 官方人工標註（Fingering_GT/）驗證後發現，
+# 「同一個鍵快速反覆敲擊」（鋼琴技巧上常見的手指替換/finger substitution，
+# 例如 3-2-1 輪流敲同一鍵做快速 trill）是這支腳本的系統性弱點：手指在
+# [onset, key_offset] 窗內换動很快，但負責「休息/靠近」這個鍵的手指（通常
+# 是拇指）會長時間停留在鍵位附近，使它在「指尖落在鍵位內的影格數」這個
+# 計分邏輯裡持續勝出，蓋過真正按下的那根手指——而且這個失誤**不會反映在
+# 信心分數上**（手動核對過的案例：confidence=1.0、is_ambiguous=False，
+# 但指法判斷整段都錯）。既有的 `strong_threshold`／`is_ambiguous` 機制
+# 完全偵測不到這類錯誤。這裡新增一個獨立的風險旗標 `is_rapid_repeat`：
+# 跟上一個同音高音符的 onset 間隔小於此門檻，就標記起來，讓下游（例如
+# `pipeline.py` 的報告）可以額外提醒「這幾個音即使信心分數滿分，也要
+# 保留懷疑」，不是用來改變判斷邏輯本身。
+RAPID_REPEAT_GAP_SEC = 0.3
+
 
 # ==========================================================================
 # 鍵盤幾何：MIDI pitch -> 正規化水平位置 [0,1]（0=A0 最左白鍵中心，1=C8 最右）
@@ -249,6 +263,7 @@ def run_finger_detection(
     canonical = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=np.float64)
     H = compute_homography(corners_px, canonical)
 
+    last_onset_by_note: dict[int, float] = {}
     rows = []
     subset = notes if limit <= 0 else notes.iloc[:limit]
     for i, row in subset.iterrows():
@@ -257,6 +272,9 @@ def run_finger_detection(
         hand, finger, conf, n_frames = detect_hand_finger_for_note(
             row["onset"], row["key_offset"], target_ratio, hs, H, swap_hands=swap_hands,
         )
+        prev_onset = last_onset_by_note.get(note)
+        is_rapid_repeat = prev_onset is not None and (row["onset"] - prev_onset) < RAPID_REPEAT_GAP_SEC
+        last_onset_by_note[note] = row["onset"]
         rows.append(
             {
                 "note_idx": i,
@@ -268,6 +286,7 @@ def run_finger_detection(
                 "confidence": conf,
                 "n_frames": n_frames,
                 "is_ambiguous": conf < strong_threshold,
+                "is_rapid_repeat": is_rapid_repeat,
             }
         )
         if progress_every and (i + 1) % progress_every == 0:

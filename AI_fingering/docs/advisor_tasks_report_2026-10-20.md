@@ -175,14 +175,117 @@ python -c "from huggingface_hub import hf_hub_download; hf_hub_download('PianoVA
 - `AI_fingering/pianovam_sample/outputs/*_finger_prototype.csv`（補齊 5 筆）：
   之前沒跑過的錄音這次補上。
 
-## 8. 下一步可以做的事（這次還沒做）
+## 8. 後續追加：下一步四項全部完成（2026-10-20 同日）
 
-1. 肉眼核對最弱案例（蕭邦那筆）的幾個錯誤音符，確認是不是遮擋/快速反覆
-   音型這類已知難點，寫進論文限制章節會更有說服力。
-2. 驗證套用 `key_grid_refine.py` 鍵盤修正後，這 11 筆錄音的準確率有沒有
-   進一步提升。
-3. 研究 PianoVAM 的 ASDF 標註工具，評估能不能直接拿來用／參考著寫，給
-   使用者以後標自己拍的影片用。
-4. 把這次的信心分數門檻機制（≥0.8 vs <0.8 準確率差距）正式接進
-   `pipeline.py`，讓低信心的指法判斷標記出來，供後續人工複核或在報告裡
-   註記「這幾個音判斷沒把握」。
+原本列的四項下一步，當天就接著做完了，整理如下。
+
+### 8.1 肉眼核對蕭邦弱案例——找到真正根因：快速反覆音的「手指替換」
+
+先用資料分析縮小範圍：蕭邦這筆 38 個錯誤音符裡，MIDI note=70 這個音
+在 7.36~10.42 秒之間被反覆彈了 10 次（典型的快速反覆音技巧），GT 標註
+顯示演奏者用 **3→2→1 輪流替換手指**（鋼琴技巧上常見的「手指替換」，
+目的是讓同一個鍵可以彈更快），但系統**整段幾乎都判斷成拇指（finger 1）**，
+10 次裡錯了 7 次。
+
+下載該片段影片、擷取 onset=8.058s 的影格肉眼核對（`AI_fingering/
+chopin_rapid_repeat_frame_onset8.06s.png`），清楚看到**實際按鍵的是中指
+（finger 3，GT答案），拇指只是靠在鍵附近沒有按下**——但系統仍判斷成拇指。
+原因：`detect_hand_finger_for_note` 的計分邏輯是「這個音符時間窗內，哪根
+手指落在鍵位範圍內的影格數最多」；快速反覆時拇指幾乎全程靠在鍵附近（手
+的支點），即使只是「靠近」沒有真的按下，累積的影格數仍然會超過真正按下、
+但只停留一瞬間的那根手指，造成系統性誤判。
+
+**更關鍵的發現**：這類錯誤的信心分數是 **confidence=1.000、
+is_ambiguous=False**（完全不落在既有的「低信心」警示範圍內）——代表
+現有的信心門檻機制對這類錯誤完全沒有偵測力，是獨立於信心分數之外的另一
+種失誤模式。量化統計：這筆錄音裡「快速反覆音」（跟上一個同音高音符間隔
+<0.3秒）正確率只有 **50%**（n=12），相較於非快速反覆音符的 **76.8%**
+（n=138），差距明顯。
+
+### 8.2 套用 `key_grid_refine.py` 鍵盤修正後重新驗證——效果很小，誠實記錄負面結果
+
+下載全部 11 筆 GT 錄音的影片（共 1.66GB），對每筆取第一個可用影格跑
+`key_grid_refine.refine_calibration_for_frame()`，用修正後的鍵位表重新
+跑 `run_finger_detection`，再比對官方 GT（新增 `validate_finger_
+prototype_with_key_refine.py`）：
+
+| 指標 | 修正前 | 修正後 | 差異 |
+|---|---:|---:|---:|
+| 指法完全正確率（11筆平均） | 86.5% | 86.8% | **+0.4%** |
+
+11 筆裡有升有降（最弱的蕭邦案例從 74.7%→77.3% 略有改善，但也有 3 筆
+反而略降），**整體效果微乎其微**。這跟 8.1 的根因分析互相印證：指法判斷
+的主要瓶頸是「手指遮擋/快速反覆時的時間動態」，不是鍵盤位置的像素級精度
+——鍵盤修正能解決的是「鍵位判斷」這類空間問題，但「這一瞬間是哪根手指」
+是時間/動作層面的問題，兩者不是同一個瓶頸，誠實記錄這是個負面結果，不用
+再往這個方向投入更多資源優化指法準確度（鍵盤修正本身對方向 1-2 的鍵位
+判斷仍然有效，只是對方向 1-4 的指法判斷幫助不大）。
+
+### 8.3 研究 PianoVAM 的 ASDF 標註工具——不建議整套搬過來，但 UI 概念值得參考
+
+下載原始碼（`PianoVAM-Code` repo `FingeringDetection/`）詳細讀過，結論：
+
+- ASDF 是一條完整的 **8 步驟 Streamlit 工作流**（鍵盤校正→鏡頭畸變調整→
+  刪除 Logic Pro Smart Tempo→跑 MediaPipe→自動候選指法評分→人工複核
+  模糊音符→完整人工標註模式），跟 PianoVAM 自己的檔案/pickle 命名慣例
+  緊密綁定，**不是能直接接進本專案的通用工具**——而且前面幾步（鍵盤校正、
+  MediaPipe 擷取）本專案早就有自己驗證過、更成熟的版本
+  （`keyboard_calibration.py`／`keyboard_auto_detect.py`／
+  `video_hand_extractor.py`），不需要也不應該换成 ASDF 那套。
+- **真正值得參考的是「Label」這一分頁的 UI 設計**：對每個被判定為「模糊」
+  的音符，直接把內嵌影片播放器跳到那個音符的精確時間點
+  （`st.video(file, start_time=frame_num/fps)`），同時畫出 piano-roll
+  標出是哪個音，候選手指做成按鈕讓使用者一鍵選——**不用自己搜尋/拖拉
+  影片進度，點幾下就能標完一個模糊音符**，正是之前討論過「只標 onset
+  瞬間、演算法輔助確認」的具體實作範例。
+- 本專案的 Gradio 技術棧（`app.py`／`learning_app.py`）跟 ASDF 用的
+  Streamlit 不同，之後如果要做類似功能，建議**參考這個 UI 概念重新用
+  Gradio 寫一個輕量版**（而不是改用 Streamlit 或整套搬 ASDF 過來），
+  已知要做到的最小功能：讀 `is_ambiguous`／`is_rapid_repeat`（見 8.4）
+  標記出來的音符清單→逐一跳到該時間點影格→顯示候選手指按鈕→存回
+  修正結果。這次沒有實作，列為未來項目。
+
+### 8.4 新增 `is_rapid_repeat` 風險旗標，接進 `pipeline.py` 報告
+
+8.1 發現「快速反覆音」是信心分數完全偵測不到的獨立失誤模式，所以沒有
+照原計畫「只是把既有信心門檻接進去」（那部分其實 `pipeline.py` 本來就
+已經有：`scored = detail_df[detail_df["confidence"] >= min_confidence]`
+早就用信心門檻篩選過 `match_rate`／`cost_diff` 的計算範圍，只是篩掉
+多少筆是靜默的，使用者看不到），而是做了兩件更有意義的事：
+
+1. **`pianovam_finger_prototype.run_finger_detection` 新增 `is_rapid_repeat`
+   欄位**：跟上一個同音高音符的 onset 間隔 <0.3 秒就標記（門檻可調，見
+   `RAPID_REPEAT_GAP_SEC`），純粹從 `notes` 本身的時間資訊算出來，不依賴
+   手部偵測結果，計算成本幾乎是零。
+2. **`pipeline.py` 的 `summary` 新增三個欄位**：
+   - `n_low_confidence_excluded`：原本靜默排除的低信心音符數，現在明確
+     報出來（讓使用者知道這份報告的 match_rate／cost_diff 其實只算了
+     多少比例的音符，而不是全部）。
+   - `n_rapid_repeat_notes`：這份影片裡有多少音符屬於快速反覆情境。
+   - `rapid_repeat_match_rate`：這些音符單獨算出來的符合率，供對照——
+     用 `(hand, onset)` 當 key 跟 `trans` 做 merge，避免左右手剛好
+     onset 時間點撞在一起被誤配對。
+
+**沒有改動既有的偵測演算法或 `match_rate`／`cost_diff` 的計算方式**，
+純粹是多暴露資訊供人工複核/報告引用參考，風險低。用本機既有的一筆
+PianoVAM 錄音（2024-03-27_11-49-04）端到端跑過 `pipeline.py` 全流程
+確認不會崩潰、新欄位數字合理（1028 個音符裡 326 個因低信心被排除、
+153 個屬於快速反覆，這兩者本身是獨立的分類，不互斥）。
+
+**產出檔案**：
+- `AI_fingering/validate_finger_prototype_with_key_refine.py`（新增）
+- `AI_fingering/chopin_rapid_repeat_frame_onset8.06s.png`（新增，視覺證據）
+- `AI_fingering/pianovam_sample/finger_prototype_key_refine_comparison.csv`
+  （新增，鍵盤修正前後逐錄音比較）
+- `AI_fingering/pianovam_finger_prototype.py`（修改：新增
+  `RAPID_REPEAT_GAP_SEC` 常數、`run_finger_detection` 輸出多一欄
+  `is_rapid_repeat`）
+- `AI_fingering/pipeline.py`（修改：`summary` 多三個欄位，見上）
+
+## 9. 真正還沒做的下一步
+
+1. 之後要幫使用者標註自己拍的全新影片時，可以照 8.3 的方向寫一個 Gradio
+   版「只標模糊/快速反覆音符」的輕量標註頁面。
+2. 探索能不能用「音程/速度」特徵預先偵測快速反覆音段落，在模型推論或
+   報告呈現時額外加權處理，而不是只被動標記出來——這次只做到標記，沒
+   有嘗試修正演算法本身讓快速反覆音判斷更準。

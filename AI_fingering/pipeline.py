@@ -47,6 +47,19 @@ VIDEO_W, VIDEO_H = 1920, 1080  # 假設輸入影片跟 PianoVAM 一樣是 1920x1
 # `cv2.VideoCapture` 讀實際寬高，這裡先寫死給雛形用。
 
 
+def _rapid_repeat_match_rate(trans: pd.DataFrame, detail_df: pd.DataFrame) -> float | None:
+    """`trans` 每一列是一個音符轉移（用後面那個音符的 hand/onset 代表這次
+    判斷），這裡用 (hand, onset) 當 key 配對回 `detail_df` 的 `is_rapid_repeat`
+    旗標——用 merge 而不是單看 onset，避免左右手剛好同一個 onset 時間點
+    撞在一起被誤判成同一個音符。"""
+    if trans.empty:
+        return None
+    flags = detail_df[["hand", "onset", "is_rapid_repeat"]]
+    joined = trans.merge(flags, on=["hand", "onset"], how="left")
+    risky = joined[joined["is_rapid_repeat"].fillna(False)]
+    return float(risky["match"].mean()) if len(risky) else None
+
+
 def analyze(
     video_path: str,
     midi_path: str,
@@ -145,13 +158,21 @@ def analyze(
         piece, confidence, is_ambiguous = built
         y_pred = predict_piece(models[hand_name], piece)
         y_true = piece.y
-        for idx, (event, real_f, model_f, conf, amb) in enumerate(
-            zip(piece.events, y_true, y_pred, confidence, is_ambiguous)
+        # `build_hand_piece` 內部做的事就是「取這隻手、依 onset 排序」，順序
+        # 跟這裡重新篩選/排序一次的結果逐筆對齊，用來把 is_rapid_repeat 這個
+        # `pianovam_adapter.build_hand_piece` 沒有回傳的欄位接回來——不改
+        # `build_hand_piece` 本身（其他呼叫端如 validate_ifr_on_pianovam.py
+        # 用的是原本 3 個回傳值，不想動共用函式的簽章）。
+        hand_rows = detail_valid[detail_valid["hand"] == hand_name].sort_values("onset").reset_index(drop=True)
+        rapid_repeat_flags = hand_rows["is_rapid_repeat"].values
+        for idx, (event, real_f, model_f, conf, amb, rapid) in enumerate(
+            zip(piece.events, y_true, y_pred, confidence, is_ambiguous, rapid_repeat_flags)
         ):
             detail_rows.append({
                 "hand": hand_name, "idx_in_hand": idx, "onset": event.onset, "midi_note": event.midi,
                 "real_finger": int(real_f) + 1, "model_finger": int(model_f) + 1,
                 "match": bool(real_f == model_f), "confidence": float(conf), "is_ambiguous": bool(amb),
+                "is_rapid_repeat": bool(rapid),
             })
     detail_df = pd.DataFrame(detail_rows)
 
@@ -168,6 +189,13 @@ def analyze(
         hf_by_hand = {"Left": default_hf, "Right": default_hf}
 
     scored = detail_df[detail_df["confidence"] >= min_confidence].copy()
+    n_low_confidence_excluded = int((detail_df["confidence"] < min_confidence).sum())
+    # 2026-10-20：拿 PianoVAM 官方人工標註驗證過，`is_rapid_repeat`
+    # （同一個鍵快速反覆敲擊）這類音符即使信心分數滿分也常常判斷錯
+    # （`pianovam_finger_prototype.py` 檔頭有完整說明），信心門檻完全
+    # 篩不掉這類風險，所以額外獨立統計出來，供報告使用者／後續人工複核
+    # 時留意，不是拿來改變 match_rate／cost_diff 這些既有指標的篩選邏輯。
+    n_rapid_repeat = int(detail_df["is_rapid_repeat"].sum())
     all_transitions = []
     for hand, group in scored.groupby("hand"):
         if len(group) < 2:
@@ -192,7 +220,10 @@ def analyze(
     trans = pd.DataFrame(all_transitions)
 
     if len(trans) == 0:
-        summary = {"match_rate": None, "cost_real_mean": None, "cost_model_mean": None, "n_transitions": 0}
+        summary = {
+            "match_rate": None, "cost_real_mean": None, "cost_model_mean": None, "n_transitions": 0,
+            "n_low_confidence_excluded": n_low_confidence_excluded, "n_rapid_repeat_notes": n_rapid_repeat,
+        }
         top_divergent = pd.DataFrame()
     else:
         cost_real_mean = float(trans["cost_real"].mean())
@@ -208,6 +239,14 @@ def analyze(
             "reach_diff_cm_mean": float(trans["reach_diff_cm"].mean()),
             "n_transitions": int(len(trans)),
             "hf_by_hand": hf_by_hand,
+            # 2026-10-20 新增：原本 `scored` 篩選信心分數時是靜默排除，使用者
+            # 看不到「報告其實只算了多少比例的音符」；`n_rapid_repeat_notes`
+            # 則是信心分數抓不到的額外風險類別（見上面註解），即使不影響
+            # match_rate 的計算方式，也該讓使用者知道這份報告裡有多少音符
+            # 屬於這類「即使系統很有信心、也還是建議打折扣看」的情況。
+            "n_low_confidence_excluded": n_low_confidence_excluded,
+            "n_rapid_repeat_notes": n_rapid_repeat,
+            "rapid_repeat_match_rate": _rapid_repeat_match_rate(trans, detail_df),
         }
         diverging = trans[~trans["match"]].copy()
         diverging["abs_cost_diff"] = diverging["cost_diff"].abs()
