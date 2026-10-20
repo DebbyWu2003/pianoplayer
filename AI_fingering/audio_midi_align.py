@@ -53,19 +53,29 @@ SR = 22050
 HOP_LENGTH = 512
 PULSE_SIGMA_FRAMES = 1.5  # 高斯脈衝的標準差（幀數）；數值越大，對齊對時間量化/偵測誤差越容忍
 
+# ffmpeg 子程序逾時秒數——實測發現沒設逾時時，遇到某些影片（損壞檔案、
+# 不常見的編碼/容器）ffmpeg 會卡住不回應，`subprocess.run()` 會永遠等下去，
+# 導致整個分析流程卡死、使用者停在「分析設定」頁面永遠跳不到結果頁。
+# 探測串流資訊（`-i` 本身不解碼，只讀檔頭）給 15 秒夠用；真的抽音軌需要
+# 解碼整段音訊，給長一點的 60 秒。
+FFMPEG_PROBE_TIMEOUT_S = 15
+FFMPEG_EXTRACT_TIMEOUT_S = 60
+
 
 def _ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def has_audio_stream(video_path: str) -> bool:
-    proc = subprocess.run([_ffmpeg_exe(), "-i", video_path], capture_output=True, text=True)
+    proc = subprocess.run(
+        [_ffmpeg_exe(), "-i", video_path], capture_output=True, text=True, timeout=FFMPEG_PROBE_TIMEOUT_S,
+    )
     return "Audio:" in proc.stderr
 
 
 def extract_audio(video_path: str, out_wav_path: str, sr: int = SR) -> None:
     cmd = [_ffmpeg_exe(), "-y", "-i", video_path, "-vn", "-ac", "1", "-ar", str(sr), out_wav_path]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=FFMPEG_EXTRACT_TIMEOUT_S)
     if proc.returncode != 0 or not Path(out_wav_path).exists():
         raise RuntimeError(f"ffmpeg 擷取音軌失敗：{proc.stderr[-800:]}")
 
@@ -146,17 +156,31 @@ def estimate_offset_seconds(
       n_midi_onsets：拿來對齊用的 MIDI 音符數。
       error：偵測失敗時的原因說明（沒有音軌、沒有音符等）；成功時不存在。
     """
-    if not has_audio_stream(video_path):
-        return {"offset_seconds": 0.0, "confidence": 0.0, "error": "影片沒有偵測到音軌，無法用聲音自動對齊。"}
+    try:
+        if not has_audio_stream(video_path):
+            return {"offset_seconds": 0.0, "confidence": 0.0, "error": "影片沒有偵測到音軌，無法用聲音自動對齊。"}
+    except subprocess.TimeoutExpired:
+        return {
+            "offset_seconds": 0.0, "confidence": 0.0,
+            "error": f"ffmpeg 讀取影片超過 {FFMPEG_PROBE_TIMEOUT_S} 秒沒回應（影片檔案可能損壞或編碼異常），已放棄自動對齊。",
+        }
 
     notes = read_midi_as_notes(midi_path)
     if len(notes) == 0:
         return {"offset_seconds": 0.0, "confidence": 0.0, "error": "MIDI 檔案裡沒有讀到音符。"}
 
-    with tempfile.TemporaryDirectory(prefix="audio_midi_align_") as tmpdir:
-        wav_path = str(Path(tmpdir) / "audio.wav")
-        extract_audio(video_path, wav_path, sr=sr)
-        y, _ = librosa.load(wav_path, sr=sr, mono=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="audio_midi_align_") as tmpdir:
+            wav_path = str(Path(tmpdir) / "audio.wav")
+            extract_audio(video_path, wav_path, sr=sr)
+            y, _ = librosa.load(wav_path, sr=sr, mono=True)
+    except subprocess.TimeoutExpired:
+        return {
+            "offset_seconds": 0.0, "confidence": 0.0,
+            "error": f"ffmpeg 擷取音軌超過 {FFMPEG_EXTRACT_TIMEOUT_S} 秒沒回應（影片檔案可能損壞或編碼異常），已放棄自動對齊。",
+        }
+    except RuntimeError as exc:
+        return {"offset_seconds": 0.0, "confidence": 0.0, "error": str(exc)}
 
     onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop_length)
     midi_env = midi_onset_envelope(
