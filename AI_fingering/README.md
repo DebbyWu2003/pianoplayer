@@ -30,6 +30,8 @@ PIG（Piano Fingering Dataset）上的自動指法研究程式碼與實驗報告
 | `rule_ablation_report_2026-08-23.md` | 消融：hybrid 解碼規則來源（PianoPlayer-only / IFR-only / 合併） |
 | `advisor_tasks_report_2026-08-28.md` | 教授五項任務：手掌大小分類、IFR×PianoPlayer 細緻結合、消融第 4 項、Transformer、其他模型 |
 | `pitch_difference_model_analysis_2026-09-10.md` | 為什麼 pitch-difference 模型（Guan & Zhao 2022）在對照表裡最高——機制拆解 |
+| `related_work_survey_2026-10-29.md` | 相關研究調查：系統各功能是否已有人做過、最接近的競爭研究、可主張的新穎點 |
+| `audio_expression_scoring_plan_2026-10-29.md` | **計劃書（未實作）**：把聲音（Part A）與情緒表現（Part B）納入評分的分 Phase 執行計畫 |
 
 ## 程式碼分組（本層 `*.py`）
 
