@@ -420,6 +420,10 @@ def extract_cues(alignment, pedal, *, segment="phrase"|"window", window_s=8.0) -
   快樂和悲傷這兩列已經在二手資料裡核對過了。
   🔎 **開工時要再核對 Juslin & Laukka 2003 原文的 Table**（DOI 10.1037/0033-2909.129.5.770），
   修正憤怒、恐懼、溫柔三列，並在程式註解裡寫上頁碼。
+  **2026-10-30 執行結果：嘗試了，沒有成功**——`WebFetch` 兩個原文 PDF 來源都因為
+  文字層編碼問題讀不出表格，`WebSearch` 到的二手來源對「恐懼」的奏法線索方向
+  互相矛盾。維持原預設值不變，沒有頁碼可寫。建議使用者之後用機構圖書館訂閱
+  親自核對。詳見 `audio_expression_phaseB2_report_2026-10-30.md`。
 - **權重**：起始值全部是 1，寫成常數，註明「假設值，待 B4 校準」。
 - 「不指定」模式不用這張表，改用 B3-2 的 arousal 曲線跟隨度。
 
@@ -569,27 +573,27 @@ A0 → A1 → A2 → A3 → A6-1/A6-2 → A5 → A4 → B0 → B1 → B2 → B3 
 
 | Phase | 狀態 | 完成日期 | 報告 |
 |---|---|---|---|
-| A0 前置確認 | ⬜ 未開始 | | |
-| A1 演奏資料層 | ⬜ | | |
-| A2 逐音對齊 | ⬜ | | |
-| A3 聲音指標 | ⬜ | | |
-| A4 指法×聲音連結 | ⬜ | | |
-| A5 接進系統 | ⬜ | | |
-| A6 驗證（1、2） | ⬜ | | |
+| A0 前置確認 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA0_report_2026-10-30.md` |
+| A1 演奏資料層 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA1_report_2026-10-30.md` |
+| A2 逐音對齊 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA2_report_2026-10-30.md` |
+| A3 聲音指標 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA3_report_2026-10-30.md` |
+| A4 指法×聲音連結 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA4_report_2026-10-30.md` |
+| A5 接進系統 | ✅ 完成（含 A4 清單補記） | 2026-10-30 | `audio_expression_phaseA5_report_2026-10-30.md` |
+| A6 驗證（1、2） | ✅ 完成 | 2026-10-30 | `audio_expression_phaseA6_1_2_report_2026-10-30.md` |
 | A6-3 PercePiano 相關性 | ⬜ | | |
 | A6-4 職業 vs 業餘（ASAP vs PianoVAM） | ⬜ | | |
 | A6-5 使用者自錄好／壞版本 🛑（D7 曲目） | ⬜ | | |
 | A6-6 老師評分（選做） | ⬜ | | |
 | A7 純音訊（選做）🛑 | ⬜ | | |
-| B0 前置確認 | ⬜ | | |
-| B1 表情線索 | ⬜ | | |
-| B2 情緒對照表 | ⬜ | | |
-| B3 一致性評分與建議 | ⬜ | | |
-| B4-1 EMOPIA 方向性 | ⬜ | | |
+| B0 前置確認 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseB0_report_2026-10-30.md` |
+| B1 表情線索 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseB1_report_2026-10-30.md` |
+| B2 情緒對照表 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseB2_report_2026-10-30.md` |
+| B3 一致性評分與建議 | ✅ 完成（不含選做 LLM 改寫） | 2026-10-30 | `audio_expression_phaseB3_report_2026-10-30.md` |
+| B4-1 EMOPIA 方向性 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseB4_1_report_2026-10-30.md` |
 | B4-2 使用者自錄不同意圖 🛑（D7 曲目） | ⬜ | | |
 | B4-3 KTH 規則 sanity check（選做） | ⬜ | | |
 | B4-4 輕量聽者評分（選做） | ⬜ | | |
-| B5 接進系統 | ⬜ | | |
+| B5 接進系統 | ✅ 完成 | 2026-10-30 | `audio_expression_phaseB5_report_2026-10-30.md` |
 
 ---
 
@@ -627,3 +631,118 @@ A0 → A1 → A2 → A3 → A6-1/A6-2 → A5 → A4 → B0 → B1 → B2 → B3 
 - 2026-10-29：使用者表示找外部受試者有困難。人為驗證改成預設用公開資料集（A6-3 PercePiano、
   A6-4 ASAP vs PianoVAM）和使用者本人錄音（A6-5、B4-2），老師評分和聽者實驗降為選做（A6-6、B4-4）；
   新增 KTH 規則 sanity check（B4-3）和 D7（自錄曲目清單）。
+- 2026-10-30：完成 Phase A0。發現這台 Windows 機器 TensorFlow 無法載入（阻擋
+  `infer_fingering.py` 相關路徑）；PIG velocity 的常數/變異分布比預期更細緻（56% 有變異但
+  幅度不大，A3-3 需要逐曲判斷門檻，不是全有或全無）；確認 `reference_fingering.json` 的
+  `time` 是量化後的固定速度理想時間；PianoVAM CC64 確認為連續值；本機 PianoVAM 資料是
+  「MIDI＋影片（無GT）」和「官方GT＋影片（無原始MIDI）」兩群分開，不是三位一體。
+  詳見 `audio_expression_phaseA0_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A1。開工時更正了 A0 的兩個結論：(1) TensorFlow DLL 問題是
+  暫時性的，重試就正常了，不是持續性環境問題；(2) `reference_fingering.json` 的
+  `time` 其實是量化後的拍數（quarterLength），不是秒數——這個更正直接決定了
+  `transcribe_notes.py` 新增 `beat` 欄位的算法。`midi_note_reader.py` 新增
+  `read_midi_pedal()`、`with_pedal` 參數，並修正同音高 retrigger 會讓前一個音憑空消失
+  的 bug（驗證對既有 `validate_audio_midi_align.py` 數字無影響）。`pipeline.py`
+  新增 velocity/key_offset/frame_offset/pedal 欄位，用真實 PianoVAM 影片端到端跑過，
+  確認舊的摘要數字不變。詳見 `audio_expression_phaseA1_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A2。新增 `performance_alignment.py`，重用
+  `learning_gate._align_by_pitch`（已在該檔案加註解說明這個共用關係）。和弦分組容忍度
+  演奏端（秒，`chord_tol_s=0.05`）跟參考端（拍數，`REF_CHORD_TOL_BEATS=0.06`，蓋住
+  `chord_note_stagger_s` 造成的已知錯開）分開設定，因為兩邊時間單位不同（見 A0/A1
+  的更正）。6 個合成測試＋1 個用 piece 17 真實 reference 資料的端到端 sanity check
+  （193 個音符 100% 配對成功）。詳見 `audio_expression_phaseA2_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A3。新增 `sound_metrics.py`（正確性/節奏/力度/奏法四指標 +
+  加權總分）。開工時發現 Phase A2 的 `pairs` 少了 `key_offset` 欄位（legato 要用它，
+  跟含踏板延音的 `frame_offset` 分開），已補上。力度目標符合度（跟樂譜/PIG velocity
+  比較）因為 `reference_fingering.json` 還沒帶力度目標資料，介面留好但沒接上真實資料，
+  照計劃書「替代方案」處理。6 個合成測試（含完美演奏高分、注入時間/力度擾動單調下降、
+  漏彈音符單調下降）+ 用 piece 17 真實 reference 資料跑通全部四指標。
+  詳見 `audio_expression_phaseA3_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A6-1/A6-2。新增 `validate_sound_metrics.py`。合成擾動的
+  交叉影響矩陣發現一個真實限制：節奏夠密集的曲子上，時間抖動強度夠大（σ≥30ms）時
+  會連帶讓 LCS 對齊失敗，拖累 note_accuracy/dynamics，不是只有彈錯音高才會對歪
+  （呼應計劃書 §8 已知風險）。真實資料分布只能完整校準力度幅度門檻（用 PIG 150 首
+  校準，`DYNAMICS_RANGE_GOOD: 30→45`、`DYNAMICS_RANGE_BAD: 8→25`）；節奏類三個門檻
+  （`TIMING_MS_BAD`/`TEMPO_STABILITY_CV_BAD`/`EVENNESS_CV_BAD`）發現需要獨立的
+  「演奏 vs 參考」配對才能校準，PIG 自身資料不適用（嘗試過用原始演奏時值分組算
+  evenness，發現量的是跟 production 流程不同的東西），誠實記錄維持原值，留給
+  Phase A6-5。原文要求的「PianoVAM 全量錄音分布」因為缺少配對參考樂譜，改成只做
+  自我參照的描述性統計。詳見 `audio_expression_phaseA6_1_2_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A5（不含 A4 部分）。`pipeline.analyze()` 新增
+  `sound_analysis`/`reference`/`target_emotion`，接 A2+A3；`learning_gate.
+  evaluate_attempt()` 預設開啟 `sound_analysis`，新增 D2 過關規則（`fail_notes`
+  verdict）；`app.py` 加「🔊 聲音表現」段落。開工時發現並修正兩個真問題：
+  (1) `pipeline→performance_alignment→learning_gate→pipeline` 循環 import
+  （把 `_align_by_pitch` 搬到 `performance_alignment.py` 解決）；(2) 真實資料
+  端到端測試（不是單元測試）抓到 `articulation()` 在沒有參考時對 `None` 相減直接
+  崩潰的 bug，已修正並補回歸測試。兩條路徑（有/沒有參考）都用真實影片+MIDI 跑過，
+  沒有例外。A4 的「指法造成的聲音問題」清單這次沒做，照 §7 建議順序等 A4 完成後補。
+  詳見 `audio_expression_phaseA5_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase A4。新增 `fingering_sound_link.py`。**改用自我參照的
+  timing/velocity 異常值**（跟鄰近音中位數比，不需要參考樂譜），不是計劃書字面
+  暗示的「扣掉 Theil–Sen 整體速度的殘差」版本——因為 PianoVAM 錄音沒有對應參考樂譜，
+  研究版本要在上面跑的話只能這樣設計，已在模組檔頭說明理由。開工時抓到真 bug：
+  合併鍵只用 `(hand, onset)`，和弦（同一手同時按下多個不同音高）讓這個鍵不唯一，
+  merge 變成笛卡兒積，4 筆 PianoVAM 錄音疊起來列數從該有的 1999 筆暴增到 4703 筆
+  （2.35 倍），改成 `(hand, onset, midi_note)` 三欄鍵修正，補了回歸測試。
+  真實資料結果：效果量全部落在「可忽略～小」區間，而且**部分方向跟假設相反**
+  （負擔重的轉移時間反而更穩，但力度更不穩；拇指轉移時間確實比較不穩）——照實記錄，
+  不是乾淨的正面結果，符合計劃書「結果可能是負的或不顯著」的預期。
+  詳見 `audio_expression_phaseA4_report_2026-10-30.md`。
+- 2026-10-30：回頭補上 Phase A5 當時延後的項目——`app.py` 新增「🔊🖐️ 指法跟建議
+  不同、聲音也比較不穩的轉移」表格，資料來源 `fingering_sound_link.
+  link_fingering_to_sound()` 的 `flagged`，沿用既有的點列跳轉影片互動。用真實
+  PianoVAM 影片端到端跑過。詳見 `audio_expression_phaseA5_report_2026-10-30.md`
+  「補記」。**Part A（聲音評分）全部完成。**
+- 2026-10-30：完成 Phase B0。讀完 `expressive_pipeline.compute_local_arousal()`
+  的四個成分權重/算法，確認 B1 要直接重用這支函式本身（把 `pairs` 換成
+  `onset_time`/`offset_time`/`onset_vel`/`temp_midi` 欄位名餵進去），不是複製
+  公式。讀完 `expression_analysis.analyze_expression()`／`_group_phrases()` 的
+  輸出格式（`measures`/`phrases` 兩個鍵的確切結構），確認 `_group_phrases()`
+  的分組依據是「標籤連續相同」，不是任意小節範圍。沒有發現跟計劃書的落差。
+  詳見 `audio_expression_phaseB0_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase B1。新增 `expression_cues.py`（九個表情線索）。**兩個跟
+  計劃書字面不同的設計決定**：(1) 片段劃分改用「依參考端小節號切」，不套用
+  `_group_phrases()`（B0 已確認那支函式要吃已經算好情緒標籤的小節序列，演奏資料
+  沒有這種標籤）；(2) 視窗切法改成不重疊（tumbling），不是真的滑動重疊，避免相鄰
+  片段線索高度相關。重用 `compute_local_arousal()`（跟樂譜端同一套權重）；把
+  `sound_metrics.articulation()` 內部的 gate ratio 計算抽成公開函式
+  `compute_gate_ratios()` 讓兩邊共用。順手修了 `_fit_global_tempo()` 沒有防呆
+  `ref_time` 全缺值的情況（寫測試時才曝露，因為這條路徑之前沒有程式碼會踩到）。
+  9 個測試（刻意構造一段彈快/大聲/圓滑/踩踏板的小節，驗證每個線索都抓得到）+
+  用 piece 17 真實資料驗證過。詳見 `audio_expression_phaseB1_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase B2。新增 `emotion_cue_profiles.py`（5 類情緒 × 7 個
+  線索的對照表）。🔎 標記的「核對 Juslin & Laukka 2003 原文」**嘗試了但沒有
+  成功**（`WebFetch` 原文 PDF 兩次都因文字層編碼問題讀不出表格；`WebSearch`
+  二手來源對恐懼的奏法線索方向互相矛盾）——維持計劃書原預設值不變，誠實記錄
+  過程，沒有頁碼可寫，建議使用者之後用機構訂閱親自核對。快樂/悲傷兩列（已
+  核對過）原封不動照抄。權重統一是 1.0，不因表格形容詞加碼。7 個測試全過。
+  詳見 `audio_expression_phaseB2_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase B3（不含選做的 LLM 改寫建議）。新增
+  `emotion_scoring.py`：類別一致性（把 B1 的 7 個線索統一轉成跟情緒表方向
+  一致的符號，`tempo_ratio`/`attack_sharpness` 需要翻轉或置中，`legato`/
+  `legato_var`/`timing_var` 需要補做跨片段 z-score，再做加權 cosine
+  similarity）；arousal 曲線跟隨度（Spearman，固定標示「參考用」）；
+  `target_arousal_from_reference()` 當沒有 MusicXML 時的目標曲線退路（誠實
+  記錄：`reference` 沒有力度資料，用常數假設值，arousal 公式的力度成分不
+  貢獻變化）；建議生成用「跟目標方向的對齊程度」排序，不是用絕對值大小。
+  12 個測試 + piece 17 真實資料驗證（五類情緒分數 34~66 分有鑑別力）。
+  詳見 `audio_expression_phaseB3_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase B4-1。從 Zenodo 下載 EMOPIA 1.0（1078 首 MIDI，
+  不進版本控制），用 `compute_local_arousal()` 分高/低喚醒象限（Q1+Q2 vs
+  Q3+Q4），**AUC=0.949，清楚的正面結果**（高喚醒平均 0.521、低喚醒平均
+  0.313）。誠實標註限制：EMOPIA 的標籤大多來自作曲本身，不是演奏處理，這項
+  只證明線索方向沒錯，不能證明能評演奏表情——那個驗證要等 B4-2（使用者自錄
+  不同意圖）。B4 的其他子項（B4-2/B4-3/B4-4）這次沒做：B4-2 卡在決策 D7 🛑
+  （要先有使用者的曲目清單），留到之後集中確認。9 個測試全過。
+  詳見 `audio_expression_phaseB4_1_report_2026-10-30.md`。
+- 2026-10-30：完成 Phase B5。**Part A + Part B 全部接進系統**，「不需要使用者
+  介入」的項目都做完了。`pipeline.analyze()` 新增情緒表現計算（跟 `sound_
+  analysis` 共用同一個開關），`emotion` dict 多存了 `target_arousal` 原始
+  曲線方便畫圖。`learning_gate` 依決策 D3，情緒分數完全不影響 `passed`。
+  `app.py` 加情緒下拉選單、「🎭 情緒表現」結果段落（固定誠實提示句）、
+  arousal 曲線圖。**真實資料端到端測試抓到一個真 bug**：matplotlib 預設字型
+  沒有中文字形，圖上的中文標題/座標軸/圖例會整個顯示不出來（不報錯，肉眼
+  才看得出來），改用「微軟正黑體」優先的字型清單修正，存成 PNG 實際看過
+  確認中文正常顯示。兩條路徑（有/沒有參考）都用真實資料跑過。
+  詳見 `audio_expression_phaseB5_report_2026-10-30.md`。

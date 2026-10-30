@@ -73,9 +73,17 @@ import os
 import pandas as pd
 
 from pipeline import analyze
+from performance_alignment import _align_by_pitch  # 原本定義在這裡，Phase A5 為了
+# 避免循環 import（pipeline → performance_alignment → learning_gate → pipeline）
+# 搬到 performance_alignment.py，這裡改成反過來 import，呼叫端不用改。
 from piece_difficulty import list_pig_pieces
 
 PASS_THRESHOLD_MATCH_RATE = 0.5
+NOTE_ACCURACY_PASS_THRESHOLD = 80.0  # 決策 D2：指法符合率過了之外，另外加「音符正確率
+# F1 >= 0.8」才算真的過關——`sound_metrics.note_accuracy()` 的 score_0_100 是 0~100，
+# 這裡用同一個 0~100 刻度比較。只有 sound_analysis 有算出分數時才檢查這個門檻，
+# 沒有這份資料時（sound_analysis=False 或樣本太少）退回只看指法符合率，不因為缺資料
+# 就判不過關。
 MIN_SAMPLES_TO_JUDGE = 5  # 比對到的音符/轉移數少於這個，不足以判斷過不過關
 REFERENCE_DIR = "learning_app_previews"
 HAND_NAME_TO_REF_KEY = {"Right": "right", "Left": "left"}
@@ -108,35 +116,6 @@ def load_or_generate_reference_fingering(piece_id: int, reference_dir: str = REF
         return None
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-def _align_by_pitch(user_pitches: list[int], ref_pitches: list[int]) -> list[tuple[int, int]]:
-    """標準 LCS（最長共同子序列）動態規劃：找出兩條音高序列裡，保持原本
-    先後順序、音高完全相同的最長配對——兩邊各自多出來的音符（使用者漏彈/
-    多彈/彈錯音、或這次沒偵測到）自然被跳過，不勉強配對。回傳
-    (使用者音符索引, 參考序列索引) 的配對清單。
-    """
-    n, m = len(user_pitches), len(ref_pitches)
-    dp = [[0] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            if user_pitches[i - 1] == ref_pitches[j - 1]:
-                dp[i][j] = dp[i - 1][j - 1] + 1
-            else:
-                dp[i][j] = dp[i - 1][j] if dp[i - 1][j] >= dp[i][j - 1] else dp[i][j - 1]
-
-    pairs: list[tuple[int, int]] = []
-    i, j = n, m
-    while i > 0 and j > 0:
-        if user_pitches[i - 1] == ref_pitches[j - 1]:
-            pairs.append((i - 1, j - 1))
-            i, j = i - 1, j - 1
-        elif dp[i - 1][j] >= dp[i][j - 1]:
-            i -= 1
-        else:
-            j -= 1
-    pairs.reverse()
-    return pairs
 
 
 def score_against_reference(detail_df: pd.DataFrame, reference: dict, min_confidence: float) -> dict:
@@ -203,15 +182,35 @@ def recommend_next_piece(tiers_df: pd.DataFrame, piece_id: int) -> dict | None:
 def evaluate_attempt(
     video_path: str, midi_path: str, calibration: dict, piece_id: int | None = None,
     tiers_csv: str = "piece_tiers.csv", reference_dir: str = REFERENCE_DIR,
-    min_confidence: float = 0.8, **analyze_kwargs,
+    min_confidence: float = 0.8, sound_analysis: bool = True, **analyze_kwargs,
 ) -> dict:
-    result = analyze(video_path, midi_path, calibration, min_confidence=min_confidence, **analyze_kwargs)
-    summary = result["summary"]
+    """`sound_analysis=True`（Phase A5，預設開啟——這裡本來就會載入 `reference`，
+    直接轉給 `pipeline.analyze()` 多算聲音表現幾乎不花額外成本）時，`pipeline.analyze()`
+    會多算聲音表現（正確性/節奏/力度/奏法），回傳 dict 多一個 `sound` 鍵，過關規則
+    依決策 D2：指法符合率（`PASS_THRESHOLD_MATCH_RATE`）過了之外，另外要求音符正確率
+    F1 >= `NOTE_ACCURACY_PASS_THRESHOLD`，兩者都過才是 `"pass"`；指法過了但音符正確率
+    沒過是新的 `"fail_notes"`。其他聲音分數（節奏/力度/奏法）只當回饋，不影響 `passed`。
 
+    `pipeline.analyze()` 回傳的 `emotion`（Phase B5）原樣轉存進回傳 dict 的 `emotion`
+    鍵——依決策 D3，情緒分數**完全不參與**過關判定，只當回饋（跟 `sound` 的節奏/力度/
+    奏法子分數一樣，只是情緒連主分數 `overall`/`consistency` 都不影響 `passed`，不像
+    `sound["note_accuracy"]` 會影響 `verdict`）。想要目標情緒時用 `target_emotion`
+    這個關鍵字參數（透過 `**analyze_kwargs` 轉給 `pipeline.analyze()`）。
+    """
     # 優先用「練習時那份固定指法」當比對基準（見檔頭說明）；只有在這首
     # 曲子還沒指定 piece_id，或連自動補產生都失敗時，才退回舊方法——對
-    # 使用者這次演奏重新跑一次模型推論的 model_finger。
+    # 使用者這次演奏重新跑一次模型推論的 model_finger。這裡要在呼叫
+    # `analyze()` 之前先載入，才能把同一份 `reference` 轉給 `pipeline.analyze()`
+    # 的 `sound_analysis` 用，不用載兩次或重新推論一次。
     reference = load_or_generate_reference_fingering(piece_id, reference_dir) if piece_id is not None else None
+    result = analyze(
+        video_path, midi_path, calibration, min_confidence=min_confidence,
+        sound_analysis=sound_analysis, reference=reference, **analyze_kwargs,
+    )
+    summary = result["summary"]
+    sound = result.get("sound")
+    emotion = result.get("emotion")  # 決策 D3：情緒分數只放進回傳的 dict，不影響 passed
+
     if reference is not None:
         ref_score = score_against_reference(result["detail"], reference, min_confidence)
         match_rate = ref_score["match_rate"]
@@ -235,6 +234,8 @@ def evaluate_attempt(
         else "（⚠️ 找不到這首曲子的練習譜固定指法，退回對這次演奏即時重新推論指法比對，結果可能跟練習 PDF 上的指法有落差）"
     )
 
+    note_f1 = sound["note_accuracy"]["score_0_100"] if sound else None
+
     if n_samples < MIN_SAMPLES_TO_JUDGE:
         verdict = "insufficient_data"
         message = (
@@ -247,9 +248,20 @@ def evaluate_attempt(
         message = f"完全沒有比對到任何音符，無法判斷。{basis_note}"
         passed = False
     elif match_rate >= PASS_THRESHOLD_MATCH_RATE:
-        verdict = "pass"
-        passed = True
-        message = f"過關！符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}）。{basis_note}"
+        # 指法符合率過了，依決策 D2 另外檢查音符正確率（有算出來才檢查，沒有這份
+        # 資料時——sound_analysis=False 或樣本太少——不因為缺資料就判不過關）。
+        if note_f1 is not None and note_f1 < NOTE_ACCURACY_PASS_THRESHOLD:
+            verdict = "fail_notes"
+            passed = False
+            message = (
+                f"指法符合率過關了（{match_rate:.1%}），但音符正確率不夠"
+                f"（{note_f1:.0f}% < {NOTE_ACCURACY_PASS_THRESHOLD:.0f}%，可能彈錯音或漏彈），"
+                f"先把音彈對再練指法。{basis_note}"
+            )
+        else:
+            verdict = "pass"
+            passed = True
+            message = f"過關！符合率 {match_rate:.1%}（門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}）。{basis_note}"
     else:
         verdict = "fail"
         passed = False
@@ -265,6 +277,8 @@ def evaluate_attempt(
         "match_rate": match_rate, "n_transitions": n_samples, "scoring_basis": scoring_basis,
         "verdict": verdict, "passed": passed, "message": message,
         "next_piece": next_piece,
+        "sound": sound,
+        "emotion": emotion,
         "analyze_result": result,
     }
 
@@ -291,6 +305,13 @@ def main() -> None:
 
     print(f"\n=== 結果：{result['verdict']} ===")
     print(result["message"])
+    if result.get("sound"):
+        sub = result["sound"]["sub"]
+        print(f"🔊 聲音表現：總分 {result['sound']['overall']}" if result["sound"]["overall"] is not None else "🔊 聲音表現：（資料不足，沒有總分）")
+        for key, score in sub.items():
+            print(f"   {key}: {score if score is None else round(score, 1)}")
+        for note in result["sound"]["advice_zh"]:
+            print(f"   - {note}")
     if result.get("title"):
         print(f"曲目：[{result['piece_id']}] {result['composer']} - {result['title']}（{result['tier_label']}）")
     if result["next_piece"]:

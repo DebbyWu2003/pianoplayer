@@ -31,7 +31,21 @@ PIG（Piano Fingering Dataset）上的自動指法研究程式碼與實驗報告
 | `advisor_tasks_report_2026-08-28.md` | 教授五項任務：手掌大小分類、IFR×PianoPlayer 細緻結合、消融第 4 項、Transformer、其他模型 |
 | `pitch_difference_model_analysis_2026-09-10.md` | 為什麼 pitch-difference 模型（Guan & Zhao 2022）在對照表裡最高——機制拆解 |
 | `related_work_survey_2026-10-29.md` | 相關研究調查：系統各功能是否已有人做過、最接近的競爭研究、可主張的新穎點 |
-| `audio_expression_scoring_plan_2026-10-29.md` | **計劃書（未實作）**：把聲音（Part A）與情緒表現（Part B）納入評分的分 Phase 執行計畫 |
+| `audio_expression_scoring_plan_2026-10-29.md` | **計劃書**：把聲音（Part A）與情緒表現（Part B）納入評分的分 Phase 執行計畫 |
+| `audio_expression_phaseA0_report_2026-10-30.md` | Phase A0 前置確認：PIG velocity 不能全面當力度目標、reference time 其實是拍數不是秒數、PianoVAM CC64 踏板抽驗、端到端測試素材清單（含兩處事後更正：TF DLL 問題是暫時性的、time 單位更正） |
+| `audio_expression_phaseA1_report_2026-10-30.md` | Phase A1 演奏資料層：`midi_note_reader.py` 加踏板讀取/修 retrigger bug、`pipeline.py` 補 velocity/offset/pedal 欄位、`transcribe_notes.py` reference 加 duration/beat/measure，真實資料端到端驗證舊數字不變 |
+| `audio_expression_phaseA2_report_2026-10-30.md` | Phase A2 逐音對齊：`performance_alignment.py` 重用 `learning_gate._align_by_pitch`，和弦分組（演奏端/參考端容忍度不同單位），合成測試+真實 piece 17 資料驗證 |
+| `audio_expression_phaseA3_report_2026-10-30.md` | Phase A3 聲音指標：`sound_metrics.py` 正確性/節奏/力度/奏法四指標+總分，門檻常數待 A6 校準，完美演奏高分+注入擾動單調下降測試 |
+| `audio_expression_phaseA6_1_2_report_2026-10-30.md` | Phase A6-1/2 驗證：合成擾動交叉影響矩陣（含時間抖動在高強度時連帶影響正確性/力度的真實限制）、力度幅度門檻用 PIG 真實分布校準、節奏類門檻誠實記錄暫無法校準的原因 |
+| `audio_expression_phaseA5_report_2026-10-30.md` | Phase A5 接進系統：`pipeline.py`/`learning_gate.py`/`app.py` 接 A2+A3（不含 A4），修正循環 import 跟真實資料端到端測試抓到的 `articulation()` 崩潰 bug，兩條路徑（有/沒有參考）都手動跑過真實資料；補記：A4 完成後回頭補上 app.py 的指法×聲音問題清單 |
+| `audio_expression_phaseA4_report_2026-10-30.md` | Phase A4 指法×聲音連結（研究亮點）：`fingering_sound_link.py`，4 筆 PianoVAM 錄音真實結果（效果量可忽略～小、部分方向跟假設相反，照實記錄），開工時抓到和弦造成 merge 列數暴增的真 bug |
+| `audio_expression_phaseB0_report_2026-10-30.md` | Phase B0 Part B 前置確認：`compute_local_arousal()` 權重/算法、`analyze_expression()`/`_group_phrases()` 輸出格式，確認 B1 要重用函式本身（換欄位名）不是複製公式 |
+| `audio_expression_phaseB1_report_2026-10-30.md` | Phase B1 演奏表情線索萃取：`expression_cues.py` 九個線索，改用依小節號切段（不套用需要樂理標籤的 `_group_phrases()`）、不重疊視窗切法，重用 `compute_local_arousal()`/新抽出的 `compute_gate_ratios()` |
+| `audio_expression_phaseB2_report_2026-10-30.md` | Phase B2 情緒線索對照表：`emotion_cue_profiles.py` 5情緒×7線索，誠實記錄嘗試核對 Juslin & Laukka 2003 原文表格未成功（PDF 抽取工具限制+二手來源互相矛盾），維持原預設值 |
+| `audio_expression_phaseB3_report_2026-10-30.md` | Phase B3 一致性評分與建議：`emotion_scoring.py` 類別一致性(cosine similarity)、arousal曲線跟隨度(標示參考用)、建議生成，真實資料驗證五類情緒分數有鑑別力 |
+| `audio_expression_phaseB4_1_report_2026-10-30.md` | Phase B4-1 EMOPIA方向性檢查：1078首MIDI分高/低喚醒AUC=0.949，清楚正面結果，誠實標註只證明線索方向沒錯、不能證明能評演奏表情 |
+| `audio_expression_phaseB5_report_2026-10-30.md` | Phase B5 Part B 接進系統：`pipeline.py`/`learning_gate.py`/`app.py` 情緒下拉選單+結果頁+arousal曲線圖，真實資料測試抓到 matplotlib 中文字型缺字的真 bug 並修正，Part A+B 全部完成 |
+| `audio_expression_session_summary_2026-10-30.md` | **2026-10-30 整天執行總結**：Part A/B 全部 Phase 的總覽索引、過程中抓到的 5 個真問題、還沒做的部分（待使用者自錄），給快速掌握全貌用 |
 
 ## 程式碼分組（本層 `*.py`）
 

@@ -74,6 +74,31 @@ infer_fingering.CHECKPOINT_DIR = os.path.join(os.path.dirname(__file__), "checkp
 
 DEFAULT_SECONDS_PER_QUARTER = 0.5  # 120bpm 當通用參考值
 MIN_QUARTER_LENGTH = 0.125  # 最短允許的音符時值（32分音符），避免量化出 0 長度的音符
+BEATS_PER_MEASURE = 4  # 跟 transcribe_to_musicxml() 的拍號固定 4/4 假設一致（見檔頭已知限制）
+
+
+def _note_to_reference_entry(n) -> dict:
+    """把一個標好指法的 INote 轉成 `reference_fingering.json` 的一筆紀錄。
+
+    ⚠️ `time`／`duration` 是量化後的 quarterLength（拍數），不是秒數——
+    `pianoplayer.musicxml_io.noteseq_from_part()` 讀 MusicXML 時沒有做
+    拍數→秒數的換算（`seconds_per_quarter` 只在反方向、寫入 MusicXML 時用到），
+    詳見 `docs/audio_expression_phaseA0_report_2026-10-30.md` §2。
+    `beat` 是小節內的拍點位置（1-indexed），用 `measure` 跟固定 4/4 推算，
+    不是另外量出來的。
+    """
+    measure = int(getattr(n, "measure", 0) or 0)
+    time_beats = float(n.time)
+    entry = {
+        "pitch": int(n.pitch),
+        "time": time_beats,
+        "finger": int(getattr(n, "fingering", 0) or 0),
+        "duration": float(getattr(n, "duration", 0.0) or 0.0),
+    }
+    if measure > 0:
+        entry["measure"] = measure
+        entry["beat"] = time_beats - (measure - 1) * BEATS_PER_MEASURE + 1
+    return entry
 
 
 def _group_into_chords(notes: list) -> list[list]:
@@ -401,14 +426,8 @@ def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_di
     # （`learning_gate.py`）——直接存這裡實際標完指法的 noteseq，保證跟
     # 使用者下載到的 PDF/XML 內容一字不差，不是另外再重新推論一次。
     reference = {
-        "right": [
-            {"pitch": int(n.pitch), "time": float(n.time), "finger": int(getattr(n, "fingering", 0) or 0)}
-            for n in rh_fingered
-        ],
-        "left": [
-            {"pitch": int(n.pitch), "time": float(n.time), "finger": int(getattr(n, "fingering", 0) or 0)}
-            for n in lh_fingered
-        ],
+        "right": [_note_to_reference_entry(n) for n in rh_fingered],
+        "left": [_note_to_reference_entry(n) for n in lh_fingered],
     }
     with open(reference_path, "w", encoding="utf-8") as f:
         json.dump(reference, f, ensure_ascii=False, indent=2)

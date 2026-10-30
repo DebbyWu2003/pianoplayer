@@ -255,6 +255,8 @@ def _melodic_intervals(parts: list[PartInfo]) -> dict[int, list[int]]:
 
 def _dissonance_score(pitches: list[int]) -> float:
     """同小節內所有相異音級兩兩配對的平均不協和度（0=協和、1=不協和）。
+    `sound_metrics.articulation()`（Phase A3）也直接 import 這支函式評估踏板期間的
+    混濁風險，不要另外複製一份。
 
     簡化假設：把整個小節內（不分聲部、不分精確拍點）出現過的音都視為同時發響的
     和聲場，用來估計這一小節整體的緊張感，而非嚴謹的逐拍點和聲分析。

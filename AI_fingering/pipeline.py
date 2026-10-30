@@ -30,13 +30,17 @@ import pandas as pd
 
 from audio_midi_align import estimate_offset_seconds
 from combine_v2 import pp_geometric_cost
+from emotion_scoring import arousal_following_score, category_consistency_score, generate_advice, target_arousal_from_reference
+from expression_cues import extract_cues
 from hand_span_estimator import estimate_hf, keyboard_px_per_cm
 from key_grid_refine import refine_calibration_for_frame
-from midi_note_reader import read_midi_as_notes
+from midi_note_reader import read_midi_as_notes, read_midi_pedal
+from performance_alignment import align_performance_to_reference, build_self_alignment
 from pianovam_adapter import build_hand_piece, load_models, predict_piece
 from pianovam_comparison_report import _event_from_row, pp_reach_cm
 from pianovam_finger_prototype import corners_from_meta, run_finger_detection
 from pig_pipeline import hand_size_factor
+from sound_metrics import articulation, dynamics, note_accuracy, sound_summary, timing
 from video_hand_extractor import extract as extract_handskeleton
 from visualize_key_grid import find_first_usable_frame
 
@@ -73,6 +77,9 @@ def analyze(
     auto_align_audio: bool = True,
     align_search_window_s: float = 20.0,
     auto_refine_keyboard: bool = True,
+    sound_analysis: bool = False,
+    reference: dict | None = None,
+    target_emotion: str | None = None,
 ) -> dict:
     """跑完整管線，回傳一個 dict：
       summary: 整體符合率、平均成本等摘要數字
@@ -84,6 +91,35 @@ def analyze(
       key_grid_refine: 鍵盤幾何自動修正的結果（degree/cv_error/
                    n_black_keys_detected/error，見 `key_grid_refine.
                    refine_calibration_for_frame`）
+      pedal: 踏板（CC64）踩下區間列表（秒），已套用跟音符時間軸同樣的 audio-align 位移
+      sound: `sound_analysis=True` 時才有（見下方），預設 `None`
+      emotion: `sound_analysis=True` 時才有（見下方，Phase B5），預設 `None`
+
+    `sound_analysis=True`（Phase A5，預設 `False` 維持舊行為）時，額外用 Phase A2/A3 的
+    `performance_alignment`／`sound_metrics` 算聲音表現（正確性/節奏/力度/奏法 + 加權
+    總分），回傳 dict 多一個 `"sound"` 鍵：
+      `{"note_accuracy", "timing", "dynamics", "articulation"}`：
+          各自是 `sound_metrics.*()` 的完整回傳值（`raw`/`score_0_100`/`n`/`notes_zh`）。
+      `"overall"`／`"sub"`／`"advice_zh"`：`sound_metrics.sound_summary()` 的回傳值。
+    有給 `reference`（`learning_gate.load_or_generate_reference_fingering()` 讀出來的
+    固定指法）時，正確性/節奏才會真的計分；沒給的話這兩項的 `score_0_100` 是 `None`
+    （只回饋「沒有參考無法評估」），力度/奏法則不需要參考，照樣能評（只是少了跟參考
+    符合度那一部分）。`target_emotion` 轉給 `timing()`/`dynamics()`，目標情緒落在
+    `sound_metrics.RUBATO_TOLERANT_EMOTIONS` 時速度穩定度的扣分權重會降低。
+
+    同樣在 `sound_analysis=True` 時，額外用 Phase B1/B2/B3 的
+    `expression_cues`／`emotion_scoring` 算情緒表現，回傳 dict 多一個 `"emotion"` 鍵：
+      `{"target_emotion", "cues", "target_arousal", "consistency", "arousal_following",
+      "advice_zh"}`。`cues` 是 `expression_cues.extract_cues()` 的逐片段 DataFrame
+      （含 `perf_arousal` 欄），`target_arousal` 是對齊好的目標曲線（沒有 `reference`
+      時是 `None`）——這兩者合起來就是「目標 vs 演奏」曲線圖需要的原始資料。
+      `target_emotion` 不是 `None` 也不是「不指定」時，`consistency` 才會真的計分
+      （`emotion_scoring.category_consistency_score()` 的完整回傳值）；`arousal_
+      following`（`emotion_scoring.arousal_following_score()`）不受 `target_emotion`
+      影響，只要有 `reference` 就會算（這是「不指定」模式的主分數，也是所有模式都該
+      參考的分數，但效度只驗證到 r≈0.2，`notes_zh` 固定會標示「參考用」）。
+      **情緒表現沒有標準答案，這裡評的是演奏的表情處理有沒有往選的方向走**，這個分數
+      不影響 `learning_gate` 的過關判定（決策 D3）。
 
     `auto_align_audio=True`（預設）時，會先用影片音軌跟 MIDI 做 cross-
     correlation 估計兩者的時間差，把 MIDI 的時間戳位移過去再繼續跑——使用者
@@ -100,11 +136,12 @@ def analyze(
     work_dir = work_dir or tempfile.mkdtemp(prefix="pianofinger_")
     os.makedirs(work_dir, exist_ok=True)
 
-    print("[1/7] 讀取 MIDI 音符 ...")
+    print("[1/9] 讀取 MIDI 音符 ...")
     notes = read_midi_as_notes(midi_path)
-    print(f"      共 {len(notes)} 個音符")
+    pedal = read_midi_pedal(midi_path)
+    print(f"      共 {len(notes)} 個音符、{len(pedal)} 段踏板區間")
 
-    print("[2/7] 對齊影片音軌跟 MIDI 的時間軸 ...")
+    print("[2/9] 對齊影片音軌跟 MIDI 的時間軸 ...")
     audio_align: dict = {"offset_seconds": 0.0, "confidence": 0.0}
     if auto_align_audio:
         audio_align = estimate_offset_seconds(video_path, midi_path, search_window_s=align_search_window_s)
@@ -116,8 +153,9 @@ def analyze(
             notes = notes.copy()
             for col in ("onset", "key_offset", "frame_offset"):
                 notes[col] = notes[col] + offset
+            pedal = [(start + offset, end + offset) for start, end in pedal]
 
-    print("[3/7] 自動修正鍵盤幾何（用偵測到的真實黑鍵位置校正理論模型）...")
+    print("[3/9] 自動修正鍵盤幾何（用偵測到的真實黑鍵位置校正理論模型）...")
     corners_px = corners_from_meta(calibration)
     key_grid_refine: dict = {"refined_key_x_ratio": None, "error": "auto_refine_keyboard=False，未嘗試"}
     key_x_ratio_to_use = None
@@ -133,21 +171,22 @@ def analyze(
                   f"修正曲線次數 {key_grid_refine['degree']}，held-out 誤差 "
                   f"{key_grid_refine['cv_error'] / (1 / 51):.3f} 個琴鍵寬")
 
-    print("[4/7] 對影片跑 MediaPipe Hands 抽取手部關鍵點 ...")
+    print("[4/9] 對影片跑 MediaPipe Hands 抽取手部關鍵點 ...")
     hs_path = os.path.join(work_dir, "handskeleton.json")
     extract_handskeleton(video_path, hs_path)
     import json
     with open(hs_path, encoding="utf-8") as f:
         hs = json.load(f)
 
-    print("[5/7] 判斷每個音符的左右手與指法 ...")
+    print("[5/9] 判斷每個音符的左右手與指法 ...")
     detail = run_finger_detection(
         notes, hs, corners_px, strong_threshold=min_confidence, swap_hands=False,
         key_x_ratio=key_x_ratio_to_use,
     )
     detail["velocity"] = notes["velocity"].values
+    detail["frame_offset"] = notes["frame_offset"].values
 
-    print("[6/7] 載入模型、推論建議指法 ...")
+    print("[6/9] 載入模型、推論建議指法 ...")
     models = load_models(checkpoint_dir)
     detail_valid = detail[detail["hand"].notna()].copy()
     detail_rows = []
@@ -165,18 +204,23 @@ def analyze(
         # 用的是原本 3 個回傳值，不想動共用函式的簽章）。
         hand_rows = detail_valid[detail_valid["hand"] == hand_name].sort_values("onset").reset_index(drop=True)
         rapid_repeat_flags = hand_rows["is_rapid_repeat"].values
-        for idx, (event, real_f, model_f, conf, amb, rapid) in enumerate(
-            zip(piece.events, y_true, y_pred, confidence, is_ambiguous, rapid_repeat_flags)
+        velocities = hand_rows["velocity"].values
+        key_offsets = hand_rows["key_offset"].values
+        frame_offsets = hand_rows["frame_offset"].values
+        for idx, (event, real_f, model_f, conf, amb, rapid, vel, ko, fo) in enumerate(
+            zip(piece.events, y_true, y_pred, confidence, is_ambiguous, rapid_repeat_flags,
+                velocities, key_offsets, frame_offsets)
         ):
             detail_rows.append({
                 "hand": hand_name, "idx_in_hand": idx, "onset": event.onset, "midi_note": event.midi,
                 "real_finger": int(real_f) + 1, "model_finger": int(model_f) + 1,
                 "match": bool(real_f == model_f), "confidence": float(conf), "is_ambiguous": bool(amb),
                 "is_rapid_repeat": bool(rapid),
+                "velocity": float(vel), "key_offset": float(ko), "frame_offset": float(fo),
             })
     detail_df = pd.DataFrame(detail_rows)
 
-    print("[7/7] 算負擔差、產生報告 ...")
+    print("[7/9] 算負擔差、產生報告 ...")
     if hand_size_mode == "auto":
         hf_by_hand = {}
         for hand in ("Left", "Right"):
@@ -252,6 +296,56 @@ def analyze(
         diverging["abs_cost_diff"] = diverging["cost_diff"].abs()
         top_divergent = diverging.sort_values("abs_cost_diff", ascending=False).head(top_n)
 
+    sound = None
+    emotion = None
+    if sound_analysis:
+        print("[8/9] 評估聲音表現（正確性/節奏/力度/奏法）...")
+        if reference is not None:
+            alignment = align_performance_to_reference(detail_df, reference)
+            acc = note_accuracy(alignment)
+            tim = timing(alignment, target_emotion=target_emotion)
+        else:
+            alignment = build_self_alignment(detail_df)
+            no_ref_notes = ["沒有提供練習參考（reference），只能描述演奏本身，無法評估跟參考的符合度。"]
+            acc = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
+            tim = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
+        dyn = dynamics(alignment, reference or {}, target_emotion=target_emotion)
+        art = articulation(alignment, pedal)
+        sound_overall = sound_summary(acc, tim, dyn, art)
+        sound = {
+            "note_accuracy": acc, "timing": tim, "dynamics": dyn, "articulation": art,
+            "overall": sound_overall["overall"], "sub": sound_overall["sub"],
+            "advice_zh": sound_overall["advice_zh"],
+        }
+
+        print("[9/9] 評估情緒表現（表情線索一致性/arousal 曲線跟隨度）...")
+        cues = extract_cues(alignment, pedal)
+        if target_emotion and target_emotion != "不指定":
+            consistency = category_consistency_score(cues, target_emotion)
+            emotion_advice = generate_advice(cues, target_emotion)
+        else:
+            consistency = {
+                "raw": {}, "score_0_100": None, "n": 0,
+                "notes_zh": ["沒有指定目標情緒，只看 arousal 曲線跟隨度。"],
+            }
+            emotion_advice = []
+        target_arousal = None
+        if reference is not None:
+            target_arousal = target_arousal_from_reference(reference)
+            arousal_following = arousal_following_score(cues["perf_arousal"], target_arousal)
+        else:
+            arousal_following = {
+                "raw": {}, "score_0_100": None, "n": 0,
+                "notes_zh": ["沒有提供練習參考，無法算目標 arousal 曲線。"],
+            }
+        emotion = {
+            # `target_arousal` 保留原始曲線（不只是分數），方便呼叫端（例如 app.py）
+            # 畫「目標 vs 演奏」的 arousal 曲線圖；沒有參考時是 None。
+            "target_emotion": target_emotion, "cues": cues, "target_arousal": target_arousal,
+            "consistency": consistency, "arousal_following": arousal_following,
+            "advice_zh": emotion_advice,
+        }
+
     return {
         "summary": summary,
         "detail": detail_df,
@@ -260,6 +354,9 @@ def analyze(
         "work_dir": work_dir,
         "audio_align": audio_align,
         "key_grid_refine": key_grid_refine,
+        "pedal": pedal,
+        "sound": sound,
+        "emotion": emotion,
     }
 
 

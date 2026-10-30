@@ -23,15 +23,30 @@ import tempfile
 
 import cv2
 import gradio as gr
+import matplotlib
 import numpy as np
 import pandas as pd
 
+matplotlib.use("Agg")  # 伺服器端畫圖，不開互動視窗，Phase B5 的 arousal 曲線圖用
+import matplotlib.pyplot as plt  # noqa: E402（要先設定好 backend 再 import pyplot）
+
+# matplotlib 預設字型（DejaVu Sans）沒有中文字形，圖上的中文標籤會整個不見
+# （實測：字顯示成空白，不是報錯，很容易沒注意到）。這台機器上有「微軟正黑體」
+# （Windows 內建），用它當第一優先；留 Noto Sans TC／DejaVu Sans 當退路，換到
+# 沒有微軟正黑體的機器時至少還有別的字型可用，不會整個排版爆掉。
+plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Noto Sans TC", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False  # 中文字型常常沒有負號字形，這裡圖的 y 軸有負值
+
+from emotion_cue_profiles import EMOTION_LABELS_ZH
+from fingering_sound_link import link_fingering_to_sound
 from key_grid_refine import black_key_correspondences, refine_calibration_for_frame, theoretical_black_notes
 from keyboard_auto_detect import detect_keyboard_corners
 from pianovam_finger_prototype import corners_from_meta
 from pig_pipeline import HAND_SIZE_FACTORS
 from pipeline import analyze
 from visualize_key_grid import draw_key_grid_overlay
+
+TARGET_EMOTION_CHOICES = ("不指定",) + EMOTION_LABELS_ZH  # Phase B5：③ 分析設定頁下拉選單用
 
 CORNER_LABELS = ["LT", "RT", "RB", "LB"]
 # 畫在影格上的提示文字——用中文方位比英文縮寫（LT/RT...）直覺，跟上面的
@@ -413,14 +428,131 @@ def describe_key_grid_refine(key_grid_refine: dict) -> str:
     )
 
 
-def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, top_n, auto_align_audio, auto_refine_keyboard):
+SOUND_SUB_LABELS_ZH = {"note_accuracy": "正確性", "timing": "節奏", "dynamics": "力度", "articulation": "奏法"}
+
+
+def _progress_bar_line(label: str, score: float | None, width: int = 10) -> str:
+    if score is None:
+        return f"{label}　（資料不足，無法評分）"
+    filled = max(0, min(width, round(score / 100 * width)))
+    bar = "█" * filled + "░" * (width - filled)
+    return f"{label} {bar} {score:.0f}"
+
+
+def describe_sound_analysis(sound: dict | None) -> str:
+    """把 `pipeline.analyze(sound_analysis=True)` 回傳的 `sound`（Phase A3/A5：
+    `sound_metrics.py` 正確性/節奏/力度/奏法四指標 + 加權總分）換成使用者看得懂的
+    說明。這個頁面沒有綁定特定曲子的練習參考，所以「正確性」「節奏」通常會顯示
+    「資料不足，無法評分」——這是預期中的行為（見 `pipeline.analyze()` 的
+    `sound_analysis` 說明：沒有 `reference` 時這兩項本來就跳過，只評力度/奏法），
+    不是分析失敗。
+    """
+    if not sound:
+        return ""
+    overall = sound.get("overall")
+    overall_line = f"**總分：{overall:.0f}**" if overall is not None else "**總分：（資料不足，無法算總分）**"
+    sub_lines = "\n".join(
+        _progress_bar_line(label, sound["sub"].get(key)) for key, label in SOUND_SUB_LABELS_ZH.items()
+    )
+    advice_lines = "\n".join(f"- {note}" for note in sound.get("advice_zh", []))
+    return (
+        f"#### 🔊 聲音表現\n"
+        f"{overall_line}\n\n"
+        f"```\n{sub_lines}\n```\n\n"
+        + (f"**最重要的建議：**\n{advice_lines}\n\n" if advice_lines else "")
+        + "<details><summary>📐 進階：這些分數是怎麼算出來的？</summary>\n\n"
+        "正確性／節奏需要一份固定的練習譜指法基準才能算，這個頁面是給任意影片+MIDI 用的，"
+        "沒有綁定某首曲子的練習譜，所以這兩項通常是「資料不足」；力度／奏法不需要參考基準，"
+        "一樣會評分。所有門檻都是起始值，還在用真實資料持續校準中，細節見 "
+        "`docs/audio_expression_scoring_plan_2026-10-29.md`。\n\n</details>\n\n"
+    )
+
+
+def describe_emotion_analysis(emotion: dict | None) -> str:
+    """把 `pipeline.analyze(sound_analysis=True, target_emotion=...)` 回傳的
+    `emotion`（Phase B1~B3/B5）換成使用者看得懂的說明。`target_emotion="不指定"`
+    時只看 arousal 曲線跟隨度（§5 Phase B3 設計：這是「不指定」模式的主分數）。
+    """
+    if not emotion:
+        return ""
+    target = emotion.get("target_emotion") or "不指定"
+    consistency = emotion.get("consistency") or {}
+    arousal = emotion.get("arousal_following") or {}
+
+    lines = [
+        "#### 🎭 情緒表現\n",
+        "> 情緒表現沒有標準答案，這裡評的是你的表情處理有沒有往你選的方向走，不是對錯判斷。\n",
+    ]
+    if target != "不指定":
+        score = consistency.get("score_0_100")
+        lines.append(
+            f"**跟「{target}」的表情線索一致程度：{score:.0f}/100**\n" if score is not None
+            else f"（跟「{target}」的一致程度：資料不足，無法評分）\n"
+        )
+    arousal_score = arousal.get("score_0_100")
+    lines.append(
+        f"**激動程度曲線跟隨度（參考用）：{arousal_score:.0f}/100**\n" if arousal_score is not None
+        else "（激動程度曲線跟隨度：資料不足，無法評分——這個頁面沒有綁定練習參考，見下方進階說明）\n"
+    )
+    advice = emotion.get("advice_zh") or []
+    if advice:
+        lines.append("**建議：**\n" + "\n".join(f"- {a}" for a in advice) + "\n")
+    lines.append(
+        "<details><summary>📐 進階：這些分數是怎麼算出來的？</summary>\n\n"
+        "激動程度曲線跟隨度需要一份目標曲線（樂譜或練習參考），這個頁面沒有綁定某首曲子的"
+        "練習譜，所以這一項常常是「資料不足」；選了目標情緒時，表情線索一致程度不需要參考，"
+        "照樣會評分。⚠️ 樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI 驗證），這個分數只能看"
+        "大方向，不代表精確的對錯。細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。"
+        "\n\n</details>\n\n"
+    )
+    return "\n".join(lines) + "\n\n"
+
+
+def plot_arousal_curve(emotion: dict | None) -> np.ndarray | None:
+    """畫「目標 vs 演奏」的激動程度（arousal）曲線圖，回傳 RGB 陣列給
+    `gr.Image` 顯示。沒有目標曲線（`target_arousal` 是 `None`，例如這個頁面
+    沒有綁定練習參考）或片段數太少時回傳 `None`，不畫一張空白/誤導的圖。
+    """
+    if not emotion:
+        return None
+    cues = emotion.get("cues")
+    target_arousal = emotion.get("target_arousal")
+    if cues is None or len(cues) == 0 or not target_arousal:
+        return None
+
+    perf = cues["perf_arousal"].tolist()
+    n = min(len(perf), len(target_arousal))
+    if n < 2:
+        return None
+    x = list(range(1, n + 1))
+
+    fig, ax = plt.subplots(figsize=(6, 3))
+    ax.plot(x, target_arousal[:n], marker="o", label="樂譜/參考（目標，僅供參考）", color="#9ca3af")
+    ax.plot(x, perf[:n], marker="o", label="你的演奏", color="#0ea5e9")
+    ax.set_xlabel("小節/片段順序")
+    ax.set_ylabel("激動程度 (arousal)")
+    ax.set_ylim(-1.05, 1.05)
+    ax.set_title("激動程度曲線：目標 vs 你的演奏", fontsize=10)
+    ax.legend(loc="best", fontsize=8)
+    fig.tight_layout()
+
+    fig.canvas.draw()
+    img = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()
+    plt.close(fig)
+    return img
+
+
+def run_analysis(
+    video_path, midi_path, points, hand_size_mode, min_confidence, top_n,
+    auto_align_audio, auto_refine_keyboard, target_emotion,
+):
     empty_raw = pd.DataFrame()
     if video_path is None or midi_path is None:
-        return "請先上傳影片跟 MIDI 檔。", None, None, empty_raw, gr.update()
+        return "請先上傳影片跟 MIDI 檔。", None, None, empty_raw, None, empty_raw, None, gr.update()
     if len(points) != 4:
         return (
             f"鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。",
-            None, None, empty_raw, gr.update(),
+            None, None, empty_raw, None, empty_raw, None, gr.update(),
         )
 
     calibration = {f"Point_{label}": f"{x:.0f}, {y:.0f}" for label, (x, y) in zip(CORNER_LABELS, points)}
@@ -431,6 +563,11 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
         min_confidence=min_confidence, top_n=int(top_n),
         auto_align_audio=auto_align_audio,
         auto_refine_keyboard=auto_refine_keyboard,
+        sound_analysis=True,  # Phase A5：這個頁面沒有綁定特定曲子的練習參考
+        # （reference=None，用預設值），所以正確性/節奏會是「資料不足」，只有
+        # 力度/奏法真的算分——跟 `learning_gate.evaluate_attempt()`（有綁定
+        # piece_id、會帶 reference 進來）不一樣，那邊四項都會真的計分。
+        target_emotion=target_emotion if target_emotion != "不指定" else None,  # Phase B5
     )
     align_md = describe_audio_align(result["audio_align"])
     key_grid_md = describe_key_grid_refine(result["key_grid_refine"])
@@ -438,7 +575,7 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
     if summary["n_transitions"] == 0:
         return (
             f"分析完成，但沒有足夠的高信心音符可以比對（可能是影片太短，或手部偵測不到）。\n\n{align_md}\n{key_grid_md}",
-            None, None, empty_raw, gr.Tabs(selected=3),
+            None, None, empty_raw, None, empty_raw, None, gr.Tabs(selected=3),
         )
 
     pct = summary.get("cost_diff_pct")
@@ -485,6 +622,8 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
         f"這段影片裡，AI 建議的手指和你實際彈奏用的手指，**完全一樣的比例是 "
         f"{match_rate:.1%}**（每 10 個音符大約有 {match_rate * 10:.0f} 個一樣）。\n"
         f"共比對了 {n_trans} 次「換手指」的動作（信心不夠高、判斷不準的音符不列入計算，避免誤判拉低可信度）。\n\n"
+        f"{describe_sound_analysis(result.get('sound'))}"
+        f"{describe_emotion_analysis(result.get('emotion'))}"
         f"#### ✋ 你的手掌大小\n"
         f"系統從影片量出：你左手拇指到小指張開大約 **{left_cm:.1f} cm**（最接近 **{left_size}** 尺寸）、"
         f"右手大約 **{right_cm:.1f} cm**（最接近 **{right_size}** 尺寸）。\n"
@@ -507,7 +646,31 @@ def run_analysis(video_path, midi_path, points, hand_size_mode, min_confidence, 
         top_df_display = top_df_display[["時間", "hand", "midi_note", "real_finger", "model_finger", "cost_diff"]]
         top_df_display.columns = ["影片時間", "手", "MIDI音高", "真實指法", "建議指法", "負擔差"]
 
-    return summary_md, top_df_display, result["detail"], top_df_raw, gr.Tabs(selected=3)
+    # Phase A4：指法跟建議不一樣、聲音也比較不穩定的轉移——跟上面「最偏離的音符」
+    # 共用同一套「點表格列跳轉影片」互動（`on_divergent_row_select` 只需要
+    # hand/onset/midi_note/real_finger/model_finger/cost_diff，`flagged` 都有）。
+    link = link_fingering_to_sound(result["transitions"], result["detail"])
+    sound_df_raw = link["flagged"].copy()
+    sound_df_display = sound_df_raw.copy()
+    if len(sound_df_display):
+        sound_df_display["時間"] = sound_df_display["onset"].apply(lambda s: f"{int(s // 60)}:{s % 60:05.2f}")
+        sound_df_display["時間偏差(ms)"] = sound_df_display["timing_residual_abs_ms"].apply(
+            lambda v: f"{v:.0f}" if pd.notna(v) else "—"
+        )
+        sound_df_display["力度突變"] = sound_df_display["velocity_anomaly"].apply(
+            lambda v: f"{v:.0f}" if pd.notna(v) else "—"
+        )
+        sound_df_display = sound_df_display[
+            ["時間", "hand", "midi_note", "real_finger", "model_finger", "時間偏差(ms)", "力度突變"]
+        ]
+        sound_df_display.columns = ["影片時間", "手", "MIDI音高", "真實指法", "建議指法", "時間偏差(ms)", "力度突變"]
+
+    arousal_plot = plot_arousal_curve(result.get("emotion"))
+
+    return (
+        summary_md, top_df_display, result["detail"], top_df_raw,
+        sound_df_display, sound_df_raw, arousal_plot, gr.Tabs(selected=3),
+    )
 
 
 # 粉彩、圓角、友善字體——讓介面看起來柔和一點，不是冷冰冰的工程工具。
@@ -574,6 +737,7 @@ def build_app() -> gr.Blocks:
         points_state = gr.State([])
         raw_image_state = gr.State(None)  # 沒被畫過點的乾淨原始影格，reset/重畫都從這裡取用
         top_divergent_raw_state = gr.State(pd.DataFrame())  # 保留原始 onset 秒數，給點列跳轉用
+        sound_divergent_raw_state = gr.State(pd.DataFrame())  # 同上，Phase A4「指法造成的聲音問題」清單用
 
         with gr.Tabs() as tabs:
             with gr.TabItem("① 上傳影片與 MIDI", id=0):
@@ -648,6 +812,13 @@ def build_app() -> gr.Blocks:
                             "最高音附近的系統性誤差（驗證後平均誤差降低約 36~54%）。黑鍵被擋住偵測不到時"
                             "會自動退回原本的模型，不會中斷分析。",
                         )
+                    target_emotion_dropdown = gr.Dropdown(
+                        list(TARGET_EMOTION_CHOICES), value="不指定",
+                        label="🎭 這次想表達的情緒",
+                        info="情緒表現沒有標準答案，選了之後結果頁會多一項「表情線索一致程度」，"
+                        "評的是你的速度/力度/奏法等線索有沒有往選的方向走，不選的話只看「激動程度曲線"
+                        "跟隨度」（參考用，所有模式都會顯示）。",
+                    )
                 with gr.Row():
                     back_btn_3 = gr.Button("← 上一步")
                     analyze_btn = gr.Button("✨ 開始分析", variant="primary")
@@ -662,6 +833,15 @@ def build_app() -> gr.Blocks:
                         preview_frame = gr.Image(label="📸 那一刻的畫面", interactive=False)
                         preview_video = gr.Video(label="🎯 預覽（已跳到選中的時間點）", interactive=False)
                     preview_caption = gr.Markdown()
+                    sound_divergent_output = gr.Dataframe(label="🔊🖐️ 指法跟建議不同、聲音也比較不穩的轉移（Phase A4）")
+                    gr.Markdown(
+                        "這份清單是上面兩個分析疊起來看的：**指法**跟 AI 建議不一樣、**同時**那個音的"
+                        "時間或力度也比周圍音明顯不穩——這類轉移最值得優先練習建議指法。點表格列一樣會跳到"
+                        "那一刻的畫面。"
+                    )
+                    arousal_plot_output = gr.Image(
+                        label="🎭 激動程度曲線（目標 vs 你的演奏，參考用）", interactive=False,
+                    )
                 detail_output = gr.Dataframe(label="逐音符明細", visible=False)
                 back_btn_4 = gr.Button("← 回到分析設定")
 
@@ -747,8 +927,14 @@ def build_app() -> gr.Blocks:
             outputs=[analyze_btn, analysis_status],
         ).then(
             run_analysis,
-            inputs=[video_input, midi_input, points_state, hand_size_mode, min_confidence, top_n, auto_align_audio, auto_refine_keyboard],
-            outputs=[summary_output, top_divergent_output, detail_output, top_divergent_raw_state, tabs],
+            inputs=[
+                video_input, midi_input, points_state, hand_size_mode, min_confidence, top_n,
+                auto_align_audio, auto_refine_keyboard, target_emotion_dropdown,
+            ],
+            outputs=[
+                summary_output, top_divergent_output, detail_output, top_divergent_raw_state,
+                sound_divergent_output, sound_divergent_raw_state, arousal_plot_output, tabs,
+            ],
         ).then(
             lambda: (gr.update(interactive=True), ""), outputs=[analyze_btn, analysis_status],
         ).then(
@@ -760,6 +946,14 @@ def build_app() -> gr.Blocks:
         top_divergent_output.select(
             on_divergent_row_select,
             inputs=[video_input, top_divergent_raw_state],
+            outputs=[preview_video, preview_frame, preview_caption],
+        )
+        # Phase A4 清單沿用同一套互動（`on_divergent_row_select` 只需要
+        # hand/onset/midi_note/real_finger/model_finger/cost_diff，兩份 raw_state
+        # 都有這些欄位），共用同一組預覽元件。
+        sound_divergent_output.select(
+            on_divergent_row_select,
+            inputs=[video_input, sound_divergent_raw_state],
             outputs=[preview_video, preview_frame, preview_caption],
         )
     return demo

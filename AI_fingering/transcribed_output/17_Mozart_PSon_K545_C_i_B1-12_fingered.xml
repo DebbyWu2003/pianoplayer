@@ -4,7 +4,7 @@
   <identification>
     <creator type="composer">Music21</creator>
     <encoding>
-      <encoding-date>2026-10-14</encoding-date>
+      <encoding-date>2026-10-30</encoding-date>
       <software>music21 v.10.5.0</software>
       <supports element="beam" type="yes" />
       <supports element="stem" type="yes" />
@@ -18,15 +18,15 @@
     </scaling>
   </defaults>
   <part-list>
-    <score-part id="Pf479ad737277350186097da36f025178">
+    <score-part id="P4a4a1203d8f0886bbadd727ffe823d8e">
       <part-name />
     </score-part>
-    <score-part id="P15b1cd8bfb1d5cc759ea2fd80644b242">
+    <score-part id="P2bbb1f8b27d98e07243b12202ad252b6">
       <part-name />
     </score-part>
   </part-list>
   
-  <part id="Pf479ad737277350186097da36f025178">
+  <part id="P4a4a1203d8f0886bbadd727ffe823d8e">
     
     <measure implicit="no" number="1">
       <attributes>
@@ -1600,7 +1600,7 @@
     </measure>
   </part>
   
-  <part id="P15b1cd8bfb1d5cc759ea2fd80644b242">
+  <part id="P2bbb1f8b27d98e07243b12202ad252b6">
     
     <measure implicit="no" number="1">
       <attributes>

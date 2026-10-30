@@ -1,0 +1,5 @@
+perturbation,note_accuracy,timing,dynamics,articulation
+local_tempo_abs_deviation,,-0.8720815992723809,,-0.8720815992723809
+note_error_rate,-1.0,,-0.19999999999999998,-0.2581988897471611
+timing_jitter_s,-0.9746794344808964,-0.7,-0.9746794344808964,-0.9999999999999999
+velocity_jitter,,,-0.6000000000000001,
