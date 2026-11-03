@@ -1,5 +1,7 @@
 # AI_fingering
 
+> 📋 **想知道目前還有哪些事項待辦？看 [`TODO.md`](TODO.md)，不要在這份報告索引裡找。**
+
 PIG（Piano Fingering Dataset）上的自動指法研究程式碼與實驗報告。
 
 主線：用序列模型（BiLSTM 為主）從樂譜預測指法，並用規則式約束
