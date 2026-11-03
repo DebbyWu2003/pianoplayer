@@ -7,7 +7,7 @@
 輸入支援 pianoplayer 既有讀取器涵蓋的格式：.musicxml/.xml/.mxl/.mscz/.mscx/.mid/.midi/.txt（PIG）。
 輸出預設為 MusicXML（樂譜輸入時）或 PIG .txt（MIDI/PIG 輸入時），可用 --output 指定。
 
-若 checkpoints_bilstm_hybrid_only/ 底下還沒有 <hand>_decode_policy.json 與
+若 checkpoints_bilstm_hybrid/ 底下還沒有 <hand>_decode_policy.json 與
 <hand>_transition_prior.npy（例如你是用舊版 bilstm_hybrid_only.py 訓練、尚未存這兩個檔案），
 本腳本會自動用已訓練好的模型對驗證集重新搜尋一次解碼參數（純推論，不需要重新訓練 BiLSTM），
 並把結果存檔供下次直接載入。
@@ -50,7 +50,7 @@ from pig_pipeline import (
     viterbi_hybrid_decode,
 )
 
-CHECKPOINT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkpoints_bilstm_hybrid_only")
+CHECKPOINT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkpoints_bilstm_hybrid")
 # 必須和 bilstm_hybrid_only.py 訓練時用的常數一致，否則重建的 train/val 切分會跟
 # 訓練當下不同，重新搜尋出來的解碼參數也就不對應這個模型。
 DATASET_FOLDER = os.environ.get(

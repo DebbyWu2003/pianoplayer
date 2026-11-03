@@ -68,15 +68,6 @@ import infer_fingering
 from infer_fingering import HAND_MAP, annotate_hand_with_model
 from piece_difficulty import list_pig_pieces
 
-# infer_fingering.py 預設指向 checkpoints_bilstm_hybrid_only/，但這台機器
-# （以及一般新 clone 這個 repo 的情況）只有 checkpoints_bilstm_hybrid/ 這個
-# 已訓練好、驗證過 69.04% GM 的正式 production checkpoint（見
-# docs/thesis_training_summary_2026-10-07.md）——bilstm_hybrid_only 這個
-# 變體看起來從沒在這台機器訓練過、也沒有隨 repo 一起發布（checkpoints_*/
-# 整個被 gitignore）。這裡只是把路徑導去「現有的、能動的」checkpoint，
-# 不去動 infer_fingering.py 本身的預設值，避免影響它既有的呼叫端。
-infer_fingering.CHECKPOINT_DIR = os.path.join(os.path.dirname(__file__), "checkpoints_bilstm_hybrid")
-
 HAND_COLORS = {"right": "#3B82C4", "left": "#E08E45"}  # 跟 docs/skill 慣用的柔和對比色一致
 HAND_LABELS = {"right": "右手", "left": "左手"}
 
