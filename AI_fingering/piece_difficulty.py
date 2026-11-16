@@ -97,12 +97,23 @@ def _hand_signals(file_path: str, hand_channel: int) -> tuple[float, float, floa
     piece = build_piece_sequence(file_path, hand_channel, include_pp_aux=True)
     if piece is None or len(piece.events) < 2:
         return None
+    return signals_from_features(np.array([e.onset for e in piece.events]), piece.X)
 
-    span = piece.events[-1].onset - piece.events[0].onset
+
+def signals_from_features(onsets: np.ndarray, X: np.ndarray) -> tuple[float, float, float, float] | None:
+    """四個難度訊號的實際公式；PIG（`_hand_signals`）和 CIPI（`cipi_difficulty.py`）
+    共用這一份，確保兩邊特徵定義完全一致。
+
+    onsets：每個音的起音時間（秒）；X：`build_note_features` + pp_aux 的特徵矩陣
+    （NUM_FEATURES_PP_AUX 欄）。
+    """
+    if len(onsets) < 2:
+        return None
+    span = onsets[-1] - onsets[0]
     if span <= 0:
         return None
 
-    note_density = len(piece.events) / span
+    note_density = len(onsets) / span
 
     # 音程「速度」而不是原始跨度：同樣的跳動距離，慢慢彈（時間夠用）比快速
     # 彈（時間很趕）輕鬆很多，PianoPlayer 自己的 pp_cost 已經是這個邏輯
@@ -110,18 +121,17 @@ def _hand_signals(file_path: str, hand_channel: int) -> tuple[float, float, floa
     # 成難（驗證時發現 Satie Gymnopédie 正是因為這個原因被高估）。和弦內
     # 同時按下的音符 onset 相同（ioi≈0），不是真的「手指移動」，要排除，
     # 否則除以接近 0 的時間會產生假的極端值。
-    onsets = np.array([e.onset for e in piece.events])
     ioi = np.diff(onsets, prepend=onsets[0])
     sequential = ioi > 0.02  # 排除和弦內同時發聲的音符對
     if sequential.any():
         interval_velocity = float(
-            (np.abs(piece.X[sequential, COL_INTERVAL]) / ioi[sequential]).mean()
+            (np.abs(X[sequential, COL_INTERVAL]) / ioi[sequential]).mean()
         )
     else:
         interval_velocity = 0.0
 
-    chord_complexity = float((piece.X[:, COL_N_IN_CHORD_NORM] * 5.0).mean())
-    finger_cost = float(piece.X[:, COL_PP_COST_LOG].mean())
+    chord_complexity = float((X[:, COL_N_IN_CHORD_NORM] * 5.0).mean())
+    finger_cost = float(X[:, COL_PP_COST_LOG].mean())
     return note_density, interval_velocity, chord_complexity, finger_cost
 
 

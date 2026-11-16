@@ -23,3 +23,6 @@ mediapipe_models/
 hand_span_ground_truth.csv
 hand_span_validation.csv
 *.own_handskeleton.json
+
+# CIPI derived features (contain Henle labels; CIPI license forbids redistribution)
+cipi_cache/
