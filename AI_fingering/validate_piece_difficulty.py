@@ -25,7 +25,11 @@
 
 from __future__ import annotations
 
+import json
+import os
+
 import pandas as pd
+from scipy.stats import spearmanr
 
 # piece_id, 曲目（供人看）, 預期難度 1-5（1=入門, 5=準專業/高難度）, 理由
 REFERENCE_PIECES = [
@@ -49,6 +53,135 @@ REFERENCE_PIECES = [
     # 這兩首標到的段落很可能不是全曲最難的部分，拿「整首曲子的名聲」
     # 當預期難度對這兩首不公平，不是演算法算錯，移出參考表避免誤判。
 ]
+
+
+# ---------------------------------------------------------------------------
+# 2026-11-16 新增：用 CIPI 資料集的 Henle 出版社難度標籤（1~9 級）當外部參考
+# ---------------------------------------------------------------------------
+# 上面 REFERENCE_PIECES 是我們自己依教學共識給的 1~5 分；這裡改用出版社標籤，
+# 比自己給分有說服力（related_work_survey §F5 的建議）。
+#
+# CIPI 是限制授權資料，**不放進 git**：這裡只存 PIG piece_id ↔ CIPI 作品編號的
+# 對照，Henle 級數執行時才從本機的 CIPI/index.json 讀。預設路徑是跟
+# pianoplayer 專案資料夾並排的 CIPI/，可用環境變數 CIPI_DIR 改。
+#
+# match_level：
+#   "exact" ＝ CIPI 那筆就是同一首曲子／同一個樂章（例如單獨一首練習曲、
+#             CIPI 有單獨列出的樂章）。
+#   "work"  ＝ CIPI 只有整首奏鳴曲／整組作品的標籤，PIG 是其中一個樂章，
+#             等於拿整首的難度代表單一樂章，比較粗，結果會分開報告。
+# 不管哪一種，PIG 都只標了一小段小節，Henle 評的是整首（或整個樂章）——
+# 這個落差兩種都有，見檔頭「重要限制」。
+#
+# 刻意沒配對的（CIPI 裡有同作品名但不是同一首，配了會誤導）：
+#   18/19 Mozart K570 i/ii（CIPI 只有第 3 樂章 x-382）
+#   42 WTC I No.2 前奏曲、44 WTC II No.11 前奏曲（CIPI 只有同號的賦格）
+#   85 Schumann Op.12-7（CIPI 只有 Op.12-4 Grillen、Op.12-1）
+#   115 Brahms Op.39-15（CIPI 是作曲家的「簡易版」，跟 PIG 不同版本）
+DEFAULT_CIPI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "CIPI")
+
+# piece_id, CIPI 作品編號, match_level
+HENLE_REFERENCE = [
+    # Bach
+    (1, "c-364", "exact"), (2, "c-369", "exact"), (32, "c-367", "exact"), (33, "c-363", "exact"),
+    (4, "x-216", "exact"),   # WTC II No.2 c 小調賦格 BWV 871
+    (6, "x-78", "work"),     # Partita No.6 整組 → PIG 是 Corrente
+    # Mozart
+    (11, "x-226", "exact"),  # K283 第 1 樂章
+    (17, "c-231", "exact"),  # K545 第 1 樂章
+    (12, "c-234", "work"), (13, "c-238", "work"), (14, "c-238", "work"),
+    (16, "c-242", "work"), (57, "c-242", "work"), (20, "c-239", "work"), (60, "c-239", "work"),
+    (51, "c-236", "work"), (52, "c-241", "work"), (53, "c-235", "work"), (54, "c-240", "work"),
+    (58, "c-233", "work"), (59, "c-233", "work"),  # CIPI 把 Fantasy K475 + Sonata K457 算一筆
+    # Beethoven
+    (61, "x-386", "exact"), (62, "x-278", "exact"),
+    (34, "c-8", "work"), (63, "c-8", "work"), (64, "c-8", "work"),        # No.8 悲愴
+    (65, "c-14", "work"), (66, "c-14", "work"), (67, "c-14", "work"),     # No.14 月光
+    (68, "c-21", "work"), (69, "c-21", "work"),                           # No.21 華德斯坦
+    (70, "c-23", "work"),                                                 # No.23 熱情
+    (121, "c-4", "work"), (130, "c-4", "work"),                           # No.4 Op.7
+    (122, "c-5", "work"), (123, "c-3", "work"),                           # No.5 Op.10-1、No.3 Op.2-3
+    (124, "c-24", "work"), (125, "c-24", "work"),                         # No.24 Op.78
+    (126, "c-28", "work"), (127, "c-28", "work"),                         # No.28 Op.101
+    (128, "c-30", "work"), (129, "c-30", "work"),                         # No.30 Op.109
+    # Chopin
+    (21, "c-208", "exact"), (71, "c-210", "exact"),                       # Ballade No.2 / No.1
+    (22, "c-214", "exact"), (31, "c-213", "exact"), (78, "x-147", "exact"),  # 練習曲
+    (23, "c-205", "exact"), (24, "c-199", "exact"),
+    (25, "c-222", "exact"), (75, "c-204", "exact"), (27, "c-219", "exact"),  # 圓舞曲
+    (26, "c-225", "exact"), (149, "c-224", "exact"),                      # 波蘭舞曲
+    (28, "c-348", "exact"), (79, "c-340", "exact"), (80, "c-350", "exact"),  # 前奏曲
+    (29, "c-229", "exact"), (72, "c-228", "exact"),                       # Scherzo No.3 / No.2
+    (73, "c-212", "exact"), (74, "c-216", "exact"),
+    (30, "c-332", "work"),                                                # Sonata No.3 整首
+    # Debussy / Ravel
+    (35, "x-336", "exact"), (36, "x-79", "work"),                         # Arabesque 1 / 兩首合集
+    (37, "x-190", "exact"), (38, "x-140", "exact"), (89, "x-125", "exact"),
+    (39, "x-277", "exact"), (139, "x-339", "exact"),
+    # 其他
+    (82, "x-401", "exact"),                                               # Schumann 快樂的農夫
+    (93, "x-290", "exact"), (94, "m-41", "exact"),                        # Grieg
+    (105, "x-56", "exact"),                                               # Liszt 匈牙利狂想曲 No.2
+    (109, "x-367", "exact"), (110, "x-53", "exact"),                      # Rachmaninoff
+    (111, "x-351", "exact"), (112, "x-150", "exact"), (113, "x-176", "exact"),  # Schubert
+    (116, "x-246", "exact"), (117, "x-260", "exact"),                     # Brahms
+    (133, "x-197", "exact"), (134, "x-273", "exact"),                     # Mendelssohn
+    (140, "x-195", "exact"), (143, "x-372", "exact"), (145, "x-158", "exact"),  # Scarlatti/Satie/Scriabin
+]
+
+
+def load_henle_labels(cipi_dir: str | None = None) -> dict[str, dict]:
+    cipi_dir = cipi_dir or os.environ.get("CIPI_DIR") or DEFAULT_CIPI_DIR
+    index_path = os.path.join(cipi_dir, "index.json")
+    if not os.path.exists(index_path):
+        raise FileNotFoundError(
+            f"找不到 CIPI 的 index.json（{index_path}）。CIPI 是限制授權資料、不在 git 裡，"
+            "請把它放在跟 pianoplayer 並排的 CIPI/ 資料夾，或設定環境變數 CIPI_DIR。"
+        )
+    with open(index_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def validate_against_henle(scores: pd.DataFrame, cipi_dir: str | None = None) -> pd.DataFrame:
+    """回傳逐首對照表；同時印出整體／exact／work 三組的 Spearman 相關與離群案例。"""
+    index = load_henle_labels(cipi_dir)
+    rows = []
+    for piece_id, cipi_key, level in HENLE_REFERENCE:
+        if cipi_key not in index:
+            print(f"⚠️ CIPI 裡找不到 {cipi_key}（piece_id={piece_id}），略過。")
+            continue
+        match = scores[scores["piece_id"] == piece_id]
+        if match.empty:
+            print(f"⚠️ piece_id={piece_id} 不在分數表裡，略過。")
+            continue
+        r = match.iloc[0]
+        rows.append({
+            "piece_id": piece_id, "cipi_key": cipi_key, "match_level": level,
+            "composer": r["composer"], "title": r["title"],
+            "henle": int(index[cipi_key]["henle"]), "cipi_work": index[cipi_key]["work_name"],
+            "difficulty_score": r["difficulty_score"], "percentile": r["percentile"],
+        })
+    df = pd.DataFrame(rows)
+
+    print(f"\n\n=== Henle 外部驗證（CIPI，共 {len(df)} 首 PIG 曲子配對成功）===")
+    for name, sub in [("全部", df), ("exact（同一首／同一樂章）", df[df["match_level"] == "exact"]),
+                      ("work（整首奏鳴曲標籤套到單一樂章）", df[df["match_level"] == "work"])]:
+        if len(sub) < 3:
+            continue
+        rho, p = spearmanr(sub["henle"], sub["difficulty_score"])
+        print(f"  {name}：n={len(sub)}，Spearman ρ = {rho:.3f}（p = {p:.2g}）")
+
+    # 離群：Henle 1~9 線性映射到 0~100 百分位，跟系統百分位差 > 40 的列出來
+    df["expected_percentile"] = (df["henle"] - 1) / 8 * 100
+    df["gap"] = df["percentile"] - df["expected_percentile"]
+    outliers = df[df["gap"].abs() > 40].sort_values("gap")
+    print("\n=== 離群案例（系統百分位 vs Henle 換算百分位差距 > 40；負值＝系統低估難度）===")
+    if len(outliers):
+        print(outliers[["piece_id", "composer", "title", "match_level", "henle", "percentile", "gap"]]
+              .to_string(index=False, float_format=lambda x: f"{x:.0f}"))
+    else:
+        print("（沒有明顯離群案例）")
+    return df
 
 
 def main() -> None:
@@ -96,6 +229,18 @@ def main() -> None:
     print(f"\n=== 判斷結果：{'✅ 通過，可以進 Phase 2' if passed else '❌ 建議先檢查特徵/組合方式，暫緩 Phase 2'} ===")
     if passed and len(outliers):
         print(f"（{len(outliers)} 個離群案例中，{len(outliers) - len(blocking_outliers)} 個是已知接受的限制，不影響判斷結果）")
+
+    # 2026-11-16：再跑一次 Henle 外部驗證。結果只輸出 piece_id／分數／級數的
+    # 對照表（不含 CIPI 樂譜內容），可以留在專案裡當論文數字的出處。
+    try:
+        henle_df = validate_against_henle(scores)
+    except FileNotFoundError as e:
+        print(f"\n（略過 Henle 外部驗證：{e}）")
+        return
+    henle_df.drop(columns=["expected_percentile"]).to_csv(
+        "piece_difficulty_henle_validation.csv", index=False, encoding="utf-8-sig",
+    )
+    print("\n逐首對照已存成 piece_difficulty_henle_validation.csv")
 
 
 if __name__ == "__main__":
