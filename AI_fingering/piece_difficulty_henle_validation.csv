@@ -1,0 +1,86 @@
+﻿piece_id,cipi_key,match_level,composer,title,henle,cipi_work,difficulty_score,percentile,gap
+1,c-364,exact,Bach,Invention No1 C,3,Invention 1 C major BWV 772,-0.9264141845691688,8.0,-17.0
+2,c-369,exact,Bach,Invention No8 F,4,Invention 8 F major BWV 779,-0.7530270218193971,16.0,-21.5
+32,c-367,exact,Bach,Invention No2 c,4,Invention 2 c minor BWV 773,-0.5042993669062036,30.0,-7.5
+33,c-363,exact,Bach,Invention No3 D,4,Invention 3 D major BWV 774,-1.1719551021729,2.0,-35.5
+4,x-216,exact,Bach,WTC II No2 c Fuga B1-14,6,Fugue c minor BWV 871,-1.1958901337327768,1.3333333333333335,-61.166666666666664
+6,x-78,work,Bach,Partita No6 Corrente B1-38,7,Partita 6 e minor BWV 830,-1.0661608096181872,6.666666666666667,-68.33333333333333
+11,x-226,exact,Mozart,PSon K283 G i B0-22,5,1st movement (Allegro) from Piano Sonata G major KV 283,-0.5724100549917721,25.333333333333336,-24.666666666666664
+17,c-231,exact,Mozart,PSon K545 C i B1-12,4,1st movement (Allegro) from Piano Sonata (Facile) C major KV 545,-0.5798071596699872,24.0,-13.5
+12,c-234,work,Mozart,PSon K310 a i B1-16,7,Piano Sonata a minor KV 310 (300d),0.4215738937196669,72.66666666666667,-2.3333333333333286
+13,c-238,work,Mozart,PSon K330 C i B1-18,6,Piano Sonata C major KV 330 (300h),-0.6994379434401852,18.666666666666668,-43.83333333333333
+14,c-238,work,Mozart,PSon K330 C ii B0-20,6,Piano Sonata C major KV 330 (300h),-0.5488417361461272,28.000000000000004,-34.5
+16,c-242,work,Mozart,PSon K332 F i B1-22,6,Piano Sonata F major KV 332 (300k),-0.7663543061386053,14.000000000000002,-48.5
+57,c-242,work,Mozart,PSon K332 F iii B1-32,6,Piano Sonata F major KV 332 (300k),0.1389452432050488,57.99999999999999,-4.500000000000007
+20,c-239,work,Mozart,PSon K576 D ii B1-16,7,Piano Sonata D major KV 576,-0.9244705030217524,8.666666666666668,-66.33333333333333
+60,c-239,work,Mozart,PSon K576 D i B8-27,7,Piano Sonata D major KV 576,-0.5701191482040406,26.666666666666668,-48.33333333333333
+51,c-236,work,Mozart,PSon K279 C i B31-45,6,Piano Sonata C major KV 279 (189d),0.3876457655354324,70.66666666666667,8.166666666666671
+52,c-241,work,Mozart,PSon K280 F ii B9-19,5,Piano Sonata F major KV 280 (189e),-0.7582839566008787,15.333333333333332,-34.66666666666667
+53,c-235,work,Mozart,PSon K281 Bb i B8-21,6,Piano Sonata B flat major KV 281 (189f),-0.6552042742065601,20.0,-42.5
+54,c-240,work,Mozart,PSon K282 Eb Minuet1,5,Piano Sonata E flat major KV 282 (189g),-0.8334238238000301,11.333333333333332,-38.66666666666667
+58,c-233,work,Mozart,PSon K457 c iii B0-30,6,Fantasy and Sonata c minor KV 475/457,-0.3763052317320746,34.66666666666667,-27.83333333333333
+59,c-233,work,Mozart,Fantasie K475 B5-15,6,Fantasy and Sonata c minor KV 475/457,0.7152719730295293,86.0,23.5
+61,x-386,exact,Beethoven,ForElise B77-103,3,Bagatelle (Für Elise) a minor WoO 59,-0.0826541535717466,48.66666666666667,23.66666666666667
+62,x-278,exact,Beethoven,Minuet G WoO10-2 B0-16,4,"Minuet G major WoO 10,2",-0.5703818633792768,26.0,-11.5
+34,c-8,work,Beethoven,PianoSonata N8 Mov1 B1-134,7,Piano Sonata (Grande Sonata Pathétique) c minor op. 13,0.6913406334803932,83.33333333333334,8.333333333333343
+63,c-8,work,Beethoven,PSon No8 ii B1-16,7,Piano Sonata (Grande Sonata Pathétique) c minor op. 13,-0.8374152423062865,10.666666666666668,-64.33333333333333
+64,c-8,work,Beethoven,PSon No8 iii B78-106,7,Piano Sonata (Grande Sonata Pathétique) c minor op. 13,-1.1557317697876506,4.0,-71.0
+65,c-14,work,Beethoven,PSon No14 i B1-15,7,"Piano Sonata (Moonlight Sonata) c sharp minor op. 27,2",-0.7097500206074175,18.0,-57.0
+66,c-14,work,Beethoven,PSon No14 ii B0-36,7,"Piano Sonata (Moonlight Sonata) c sharp minor op. 27,2",-0.2080230818581541,42.66666666666667,-32.33333333333333
+67,c-14,work,Beethoven,PSon No14 iii B37-57,7,"Piano Sonata (Moonlight Sonata) c sharp minor op. 27,2",0.7094711586298826,85.33333333333334,10.333333333333343
+68,c-21,work,Beethoven,PSon No21 i B50-67,9,Piano Sonata (Waldstein Sonata) C major op. 53,0.1502339080910007,59.333333333333336,-40.666666666666664
+69,c-21,work,Beethoven,PSon No21 iii B175-199,9,Piano Sonata (Waldstein Sonata) C major op. 53,0.4322068327426032,73.33333333333333,-26.66666666666667
+70,c-23,work,Beethoven,PSon No23 ii B36-53,9,Piano Sonata (Appassionata) f minor op. 57,0.2325792440611833,66.0,-34.0
+121,c-4,work,Beethoven,PSon No4 Mov1 B1-32,8,Piano Sonata E flat major op. 7,0.0111181422156718,53.333333333333336,-34.166666666666664
+130,c-4,work,Beethoven,PSon No4 Mov3 B1-23,8,Piano Sonata E flat major op. 7,-0.6161659565753623,22.0,-65.5
+122,c-5,work,Beethoven,PSon No5 Mov1 B17-48,7,"Piano Sonata c minor op. 10,1",-0.5774369725727828,24.666666666666668,-50.33333333333333
+123,c-3,work,Beethoven,PSon No3 Mov2 B11-18,7,"Piano Sonata C major op. 2,3",-0.1984329854612719,43.333333333333336,-31.666666666666664
+124,c-24,work,Beethoven,PSon No24 Mov1 B29-42,7,Piano Sonata (A Thérèse) F sharp major op. 78,-0.2564039562925466,41.333333333333336,-33.666666666666664
+125,c-24,work,Beethoven,PSon No24 Mov2 B1-22,7,Piano Sonata (A Thérèse) F sharp major op. 78,-0.195620357435983,44.0,-31.0
+126,c-28,work,Beethoven,PSon No28 Mov1 B1-10,9,Piano Sonata A major op. 101,0.1573149379971481,61.33333333333333,-38.66666666666667
+127,c-28,work,Beethoven,PSon No28 Mov2 B0-12,9,Piano Sonata A major op. 101,0.534554556323608,76.66666666666667,-23.33333333333333
+128,c-30,work,Beethoven,PSon No30 Mov1 B16-44,8,Piano Sonata E major op. 109,0.8400099923664712,88.0,0.5
+129,c-30,work,Beethoven,PSon No30 Mov3 B68-99(Var3),8,Piano Sonata E major op. 109,-0.3294601310071176,38.0,-49.5
+21,c-208,exact,Chopin,Ballade No2 B1-18,8,Ballade F major op. 38,-0.1103807575579777,47.333333333333336,-40.166666666666664
+71,c-210,exact,Chopin,Ballade No1 B8-23,8,Ballade g minor op. 23,-0.5540095106543055,27.333333333333332,-60.16666666666667
+22,c-214,exact,Chopin,Etude Op10-3 B0-21,7,"Etude E major op. 10,3",-0.0598991528105187,50.0,-25.0
+31,c-213,exact,Chopin,Etude Op10-12 c,8,"Etüde (Revolution) c minor op. 10,12",0.8479577391600069,89.33333333333333,1.8333333333333286
+78,x-147,exact,Chopin,Etude Op25-11 B5-12,9,"Etude a minor op. 25,11",1.146463216893581,94.0,-6.0
+23,c-205,exact,Chopin,Nocturne Op9-2 B0-12,6,"Nocturne E flat major op. 9,2",0.3612458093995517,70.0,7.5
+24,c-199,exact,Chopin,Mazurka Op7-1 B1-24,5,"Mazurka B flat major op. 7,1",-0.0657240960370821,49.333333333333336,-0.6666666666666643
+25,c-222,exact,Chopin,Waltz Op64-1 B1-36,6,"Waltz (Minute) D flat major op. 64,1",-0.4665872998040179,31.333333333333336,-31.166666666666664
+75,c-204,exact,Chopin,Waltz Op64-2 B0-19,6,"Waltz c sharp minor op. 64,2",0.207278757323661,64.66666666666666,2.166666666666657
+27,c-219,exact,Chopin,GrandeValseBrillante Op18 B5-37,6,Waltz (Grande Valse brillante) E flat major op. 18,0.0588366132264969,55.333333333333336,-7.166666666666664
+26,c-225,exact,Chopin,Polonaise Op40-1 B1-15,5,"Polonaise (Militaire) A major op. 40,1",2.770974960770309,100.0,50.0
+149,c-224,exact,Chopin,Polonaise Op53 B1-16,8,Polonaise A flat major op. 53,0.6300124369941185,80.66666666666666,-6.833333333333343
+28,c-348,exact,Chopin,Prelude Op28-17 B1-18,7,"Prelude A flat major op. 28,17",1.7581148094179868,99.33333333333333,24.33333333333333
+79,c-340,exact,Chopin,Prelude Op28-7,4,"Prelude A major op. 28,7",0.3480738988731219,69.33333333333334,31.833333333333343
+80,c-350,exact,Chopin,Prelude Op28-19 B0-32,7,"Prelude E flat major op. 28,19",1.0040263068758817,91.33333333333333,16.33333333333333
+29,c-229,exact,Chopin,Scherzo No3 B57-105,8,Scherzo c sharp minor op. 39,0.6924547244265394,84.0,-3.5
+72,c-228,exact,Chopin,Scherzo No2 B304-328,7,Scherzo b flat minor op. 31,-1.1714802692144384,2.666666666666667,-72.33333333333333
+73,c-212,exact,Chopin,Berceuse B1-14,7,Berceuse D flat major op. 57,-0.5895487322893553,23.333333333333332,-51.66666666666667
+74,c-216,exact,Chopin,FantaisieImpromptu B5-24,7,Fantaisie-Impromptu c sharp minor op. 66,0.0039868650538458,52.0,-23.0
+30,c-332,work,Chopin,PSon No3 i B0-16,9,Piano Sonata b minor op. 58,1.4770368669257743,97.33333333333334,-2.666666666666657
+35,x-336,exact,Debussy,Arabesque No1 B1-16,4,Arabesque no. 1,-0.8859929526098859,9.333333333333334,-28.166666666666664
+36,x-79,work,Debussy,Arabesque No2 B19-37,4,Deux Arabesques,0.8108339185716082,86.66666666666667,49.16666666666667
+37,x-190,exact,Debussy,ClairDeLune B1-8,5,Clair de lune D flat major,-1.0928313446515794,6.0,-44.0
+38,x-140,exact,Debussy,LaFilleAuxCheveuxDeLin B1-10,5,La Fille aux cheveux de lin,0.2822653090952876,67.33333333333333,17.33333333333333
+89,x-125,exact,Debussy,Reverie B1-18,5,Rêverie,-1.1623250560174132,3.3333333333333335,-46.666666666666664
+39,x-277,exact,Ravel,PavanePourUneInfanteDefunte B1-12,6,Pavane pour une infante défunte,-0.3718158096259171,36.0,-26.5
+139,x-339,exact,Ravel,JeuxDEau B38-44,8,Jeux d'eau,0.3033464289275599,68.0,-19.5
+82,x-401,exact,Schumann,FrohlicherLandmann Op68-10 B0-15,3,"Fröhlicher Landmann, von der Arbeit zurückkehrend op. 68,10",0.0292249821851205,54.0,29.0
+93,x-290,exact,Grieg,LyricPieces Op43-1 B1-16,6,"Butterfly op. 43,1",0.1858346503524539,63.33333333333333,0.8333333333333286
+94,m-41,exact,Grieg,LyricPieces Op54-3 B1-29,6,"March of the Dwarfs op. 54,3",0.152813690018256,60.66666666666667,-1.8333333333333286
+105,x-56,exact,Liszt,HungarianRhapsody No2 B9-26,8,Hungarian Rhapsody no. 2,-0.1150351155931873,46.666666666666664,-40.833333333333336
+109,x-367,exact,Rachmaninoff,Prelude Op23-5 B1-9,7,"Prélude g minor op. 23,5",1.7491768618970465,98.66666666666667,23.66666666666667
+110,x-53,exact,Rachmaninoff,Prelude Op23-9 B1-11,9,"Prélude e flat minor op. 23,9",0.827563701350651,87.33333333333333,-12.666666666666671
+111,x-351,exact,Schubert,Impromptu Op90-3 B1-8,6,"Impromptu G flat major op. 90,3 D 899",-0.4144329183172342,33.33333333333333,-29.16666666666667
+112,x-150,exact,Schubert,Impromptu Op90-4 B31-50,6,"Impromptu A flat major op. 90,4 D 899",0.2111968049074538,65.33333333333333,2.8333333333333286
+113,x-176,exact,Schubert,WandererFantasy B18-46,9,Fantasy (Wanderer Fantasy) C major op. 15 D 760,0.705100672611622,84.66666666666667,-15.333333333333329
+116,x-246,exact,Brahms,Intermezzo Op118-2 B8-25,6,"Intermezzo A major op. 118,2",0.2010192016510735,64.0,1.5
+117,x-260,exact,Brahms,Rhapsodie Op79-2 B14-25,6,"Rhapsody g minor op. 79,2",0.5272780323258758,76.0,13.5
+133,x-197,exact,Mendelssohn,VenetianischesGondellied Op30-6 B0-21,5,"Song without Words (Venetian Gondola Song) f sharp minor op. 30,6",-0.7878009275736303,13.333333333333334,-36.666666666666664
+134,x-273,exact,Mendelssohn,SongWithoutWords Op19-1 B0-16,5,"Song without Words E major op. 19,1",0.0641797502141881,56.00000000000001,6.000000000000007
+140,x-195,exact,Scarlatti,Sonata A K208 B1-8,4,Piano Sonata A major K. 208,-0.308570410195547,38.666666666666664,1.1666666666666643
+143,x-372,exact,Satie,Gymnopedie No1 B1-12,2,Gymnopédie no. 1,-0.3428032708425182,37.333333333333336,24.833333333333336
+145,x-158,exact,Scriabin,PSon No5 B47-67,9,Piano Sonata no. 5 op. 53,1.0732851449736112,92.66666666666666,-7.333333333333343

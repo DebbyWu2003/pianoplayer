@@ -26,7 +26,7 @@
 | PIG ↔ CIPI 對照 | 150 首裡配對到 85 首，寫在 `validate_piece_difficulty.py` 的 `HENLE_REFERENCE` |
 | 驗證腳本加上 Henle 外部驗證 | `validate_against_henle()`；執行時從本機 `CIPI/index.json` 讀級數 |
 
-### 初步結果（⚠️ 在 Mac 上用純 Python 重算，尚未用正式腳本跑過）
+### 結果（✅ 2026-11-16 已在 Windows 用正式腳本確認，數字一致：0.391／0.509／0.323）
 
 | 比對範圍 | n | Spearman ρ |
 |---|---|---|
@@ -67,7 +67,12 @@
    `splits.json`、`scores/`。
 3. 啟動原本的 `AI_fingering` 虛擬環境（Python 3.11，`requirements.txt`）。
 
-### 步驟 1：正式跑 A 的驗證（約 1 分鐘）
+> **進度（2026-11-16）**：步驟 0、1 已完成。Windows 原本沒裝 Python，已用 winget 裝
+> Python 3.11.9（使用者範圍），在 `AI_fingering\.venv` 建虛擬環境並裝好 `requirements.txt`。
+> 執行方式：`.venv\Scripts\python.exe validate_piece_difficulty.py`（中文輸出亂碼時先
+> `set PYTHONIOENCODING=utf-8`）。**下一步是步驟 2：跟老師討論。**
+
+### 步驟 1：正式跑 A 的驗證（約 1 分鐘）——✅ 已完成
 
 ```bat
 cd AI_fingering
