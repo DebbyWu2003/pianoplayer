@@ -46,10 +46,10 @@
 | **（混合曲庫）** | PIG、CIPI 資料集事實（第 2 節） | Ramoneda et al. (2024) CIPI |
 | **5-1** 空間維度標註與建議文字 | Hattie & Timperley (2007)〔依據〕 | Profy (2026)；Lee et al. (2019)〔相關研究〕 |
 | **5-2** 時間與多面向表現視覺化 | Hattie & Timperley (2007)〔依據〕；**（缺口已補）** Sadakata et al. (2008)、Hamond et al. (2019; 2020) 視覺回饋研究〔依據／相關研究〕 | Profy (2026) |
-| **5-3** 練習歷程追蹤 | Jabusch et al. (2009)：均勻度隨練習量改善〔依據〕 | — |
+| **5-3** 練習歷程追蹤 | Jabusch et al. (2009)：均勻度隨練習量改善〔依據〕；**（第 7 節補查）** McPherson & Zimmerman (2011) 音樂學習自我調節〔依據〕；Bodily & Verbert (2017) 學生端學習儀表板回顧〔依據／設計提醒〕；Sokolovskis, Herremans & Chew (2018) 練習過程視覺化〔相關研究〕 | — |
 | **6-1** MR 平台、效能基準與支援拍速 | OptoFidelity 量測、PianoVision、Meta 年齡規範〔可行性〕；van Vugt & Tillmann (2014)〔驗證〕 | Wijaya et al. (2020)；Lin & Liu (2006)〔相關研究〕 |
 | **6-2** 虛擬雙手示範動作生成 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；**（缺口已補）** Zhu et al. (2013)、Yamamoto et al. (2010)、Wang et al. (2024) FürElise、Jiao et al. (2025) BACH〔依據／相關研究〕 | Wijaya et al. (2020) |
-| **6-3** MR 系統技術驗證 | 琴鍵尺寸、van Vugt & Tillmann (2014)〔驗證〕 | — |
+| **6-3** MR 系統技術驗證 | 琴鍵尺寸、van Vugt & Tillmann (2014)〔驗證〕；**（第 7 節補查）** Di Luca (2010)、Friston & Steed (2014) 延遲量測方法〔依據〕；Hackl & Anthes (2017) HoloKeys、Rigby et al. (2020) piARno、Amm et al. (2024)、Wilson & Pfeiffer (2023) AR／MR 鋼琴教學〔相關研究〕 | — |
 
 ### 計畫定位／TA
 
@@ -317,3 +317,32 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 - **限制**：Eerola (2013) 將憤怒與恐懼合併為「恐怖」，無法分別兩者；本研究情緒評分以激昂程度（arousal）為主，此限制影響有限。
 - 可補充（只確認摘要）：Bresin & Friberg (2011, *Cortex*, DOI 10.1016/j.cortex.2011.05.009）20 位演奏者為 5 種情緒調整速度、音量、
   奏法等 7 個變數，有分開憤怒與恐懼；若之後能取得全文，可用來補強「不安」一列。
+
+## 7. 補查：5-3 練習歷程追蹤、6-3 MR 系統技術驗證（2026-11-17）
+
+### 7.1 5-3 練習歷程追蹤
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| McPherson & Zimmerman (2011) | Self-regulation of musical learning: A social cognitive perspective on developing performance skills. In R. Colwell & P. Webster (Eds.), *MENC Handbook of Research on Music Learning* (Vol. 2, pp. 130–175). Oxford University Press. DOI 10.1093/acprof:osobl/9780199754397.003.0004 | **依據**：把 Zimmerman 自我調節三階段（預備→表現→自我反思）套到樂器學習；「監控、評估、調整自己的表現」是核心。→ 5-3 的定位：**練習紀錄＋進步曲線是支援學習者自我監控與自我反思的工具**。⚠️ 頁碼來自二手文獻，引用前核對 DOI |
+| Bodily & Verbert (2017) | Review of research on student-facing learning analytics dashboards and educational recommender systems. *IEEE Transactions on Learning Technologies*, 10(4), 405–418. DOI 10.1109/TLT.2017.2740172 | **設計提醒**：回顧學生端學習儀表板，指出多數**缺乏成效評估、也缺少學習理論基礎**。→ 5-3 要用 McPherson & Zimmerman 的理論撐設計，也呼應 4-3（推薦系統）。⚠️ 篇數等細節來自二手描述 |
+| Sokolovskis, Herremans & Chew (2018) | A novel interface for the graphical analysis of music practice behaviors. *Frontiers in Psychology*, 9. DOI 10.3389/fpsyg.2018.02292 | **最接近的前例**：Music Practice Browser 用 Disklavier 的 MIDI 練習紀錄，畫出練習段落圖、逐拍正確率圖、速度／力度演變圖；8 位鋼琴手（專家 2、中級 4、初學 2）練 Chopin Mazurka 1 小時，專家較多「反覆練順」的模式。→ 差異：它分析**單次練習過程**、對象是研究者與老師；本計畫追蹤**跨次練習的多面向分數**、對象是學習者本人 |
+
+⚠️ **重要限制**：查不到「練習紀錄或進步視覺化本身能提升演奏能力」的對照實驗（市面 App 只有廠商宣稱）。
+→ 5-3 寫法要保守：定位為「支援自我監控的工具」，**不宣稱它能提升學習成效**（也符合本計畫不招募學習者的原則）。
+
+### 7.2 6-3 MR 系統技術驗證
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| Di Luca (2010) | New method to measure end-to-end delay of virtual reality. *Presence: Teleoperators and Virtual Environments*, 19(6), 569–584. DOI 10.1162/pres_a_00023 | **依據**：用兩個光感測器量 VR 的動作到畫面延遲；發現延遲可能隨動作頻率變化、不一定固定 → 6-3 要在不同拍速下分別量延遲 |
+| Friston & Steed (2014) | Measuring latency in virtual environments. *IEEE Transactions on Visualization and Computer Graphics*, 20(4). DOI 10.1109/TVCG.2014.30 | **依據**：比較多種延遲量測法，結論是**影格計數類方法準確又不需特殊硬體** → 直接支持本計畫「用 240fps 慢動作拍攝量延遲」的做法 |
+| Hackl & Anthes (2017) | HoloKeys – An augmented reality application for learning the piano. *Proceedings of the Forum Media Technology 2017*, CEUR Workshop Proceedings Vol. 2009 | **相關研究**：HoloLens＋鋼琴上的標記物定位，在真實琴鍵上標出下一個音；作者回報視野太小、追蹤不穩 → 支持本計畫把「疊合精度」列為驗證重點 |
+| Rigby, Wünsche & Shaw (2020) | piARno – An augmented reality piano tutor. *Proc. 32nd Australian Conference on Human-Computer Interaction (OzCHI '20)*, 481–491. DOI 10.1145/3441000.3441039 | **相關研究**：AR 鋼琴教學系統，22 人使用者研究 |
+| Wilson & Pfeiffer (2023) | Feedback in augmented and virtual reality piano tutoring systems: A mini review. *Frontiers in Virtual Reality*, 4, 1207397. DOI 10.3389/frvir.2023.1207397 | **相關研究**：AR／VR 鋼琴教學系統的回饋方式回顧，寫「國內外相關研究」AR/MR 類別時可當總覽 |
+| Amm, Chandran, Engeln & McGinity (2024) | Mixed reality strategies for piano education. *Frontiers in Virtual Reality*, 5, 1397154. DOI 10.3389/frvir.2024.1397154（CC BY 4.0） | **相關研究**：頭戴式 MR 鋼琴教學策略，含手部追蹤視覺化 |
+
+**對 6-3 的意義**：前人 AR 鋼琴系統多半做使用者研究，**很少回報量化的疊合誤差與延遲**（只查到少數學生專題或早期系統回報像素誤差，未列入）。
+→ 本計畫 6-3 以量化技術驗證為主，可主張「補足前人少有的系統層級量測」；量測方法引用 Di Luca (2010)、Friston & Steed (2014)。
+
+**未列入（查證不足）**：Pianow（香港大學 2017 學生專題）、Piano AR (2011)、FunPianoAR (2019)、KTH 手部視覺化論文（網站擋查證）。
