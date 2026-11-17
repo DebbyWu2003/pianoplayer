@@ -44,10 +44,10 @@
 | **4-2** 依手型之替代指法建議 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；Deahl & Wristen (2017) 專書〔依據〕；Nakamura et al. (2020)〔驗證(b)〕；PianoVAM〔驗證(c)〕 | survey F4〔相關研究〕 |
 | **4-3** 曲目技巧特徵與弱點導向選曲 | Vygotsky (1978) 最近發展區、Pelánek (2016) Elo〔依據〕；CIPI Henle 分級〔驗證〕 | Ramoneda et al. (2022；2024)；Utility-based scaffold (2021)〔相關研究〕 |
 | **（混合曲庫）** | PIG、CIPI 資料集事實（第 2 節） | Ramoneda et al. (2024) CIPI |
-| **5-1** 空間維度標註與建議文字 | Hattie & Timperley (2007)〔依據〕 | Profy (2026)；Lee et al. (2019)〔相關研究〕 |
+| **5-1** 空間維度標註與建議文字 | Hattie & Timperley (2007)〔依據〕；**（第 10 節補查）** Mayer (2009) 空間鄰近原則〔依據〕；Dannenberg et al. (1990) Piano Tutor、Sokolovskis et al. (2018) 譜上逐拍正確率圖、Riley (2005)〔相關研究〕 | Profy (2026)；Lee et al. (2019)〔相關研究〕 |
 | **5-2** 時間與多面向表現視覺化 | Hattie & Timperley (2007)〔依據〕；**（缺口已補）** Sadakata et al. (2008)、Hamond et al. (2019; 2020) 視覺回饋研究〔依據／相關研究〕 | Profy (2026) |
 | **5-3** 練習歷程追蹤 | Jabusch et al. (2009)：均勻度隨練習量改善〔依據〕；**（第 7 節補查）** McPherson & Zimmerman (2011) 音樂學習自我調節〔依據〕；Bodily & Verbert (2017) 學生端學習儀表板回顧〔依據／設計提醒〕；Sokolovskis, Herremans & Chew (2018) 練習過程視覺化〔相關研究〕 | — |
-| **6-1** MR 平台、效能基準與支援拍速 | OptoFidelity 量測、PianoVision、Meta 年齡規範〔可行性〕；van Vugt & Tillmann (2014)〔驗證〕 | Wijaya et al. (2020)；Lin & Liu (2006)〔相關研究〕 |
+| **6-1** MR 平台、效能基準與支援拍速 | OptoFidelity 量測、PianoVision、Meta 年齡規範〔可行性〕；van Vugt & Tillmann (2014)〔驗證〕；**（第 10 節補查）** Wessel & Wright (2002) 樂器延遲 10 ms 上限〔依據〕；Di Luca (2010)、Friston & Steed (2014) 延遲量測〔依據〕；Molero et al. (2021) HoloMusic XP、Amm et al. (2024)〔相關研究〕 | Wijaya et al. (2020)；Lin & Liu (2006)〔相關研究〕 |
 | **6-2** 虛擬雙手示範動作生成 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；**（缺口已補）** Zhu et al. (2013)、Yamamoto et al. (2010)、Wang et al. (2024) FürElise、Jiao et al. (2025) BACH〔依據／相關研究〕 | Wijaya et al. (2020) |
 | **6-3** MR 系統技術驗證 | 琴鍵尺寸、van Vugt & Tillmann (2014)〔驗證〕；**（第 7 節補查）** Di Luca (2010)、Friston & Steed (2014) 延遲量測方法〔依據〕；Hackl & Anthes (2017) HoloKeys、Rigby et al. (2020) piARno、Amm et al. (2024)、Wilson & Pfeiffer (2023) AR／MR 鋼琴教學〔相關研究〕 | — |
 
@@ -393,3 +393,25 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 | Al Kasimi, Nichols & Raphael (2007) | A simple algorithm for automatic generation of polyphonic piano fingerings. *Proc. 8th International Conference on Music Information Retrieval (ISMIR 2007)*, Vienna, 355–356 | 相關研究：以動態規劃處理多聲部（和弦）指法，屬規則／最佳化派前例 |
 
 → 1-1 從 3 篇增為 7 篇（已查證 6、既有調查 1）。
+
+## 10. 補查：5-1 空間標註與建議文字、6-1 MR 平台與效能基準（2026-11-17）
+
+### 10.1 5-1 空間維度標註與建議文字
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| **Mayer (2009)** | Spatial contiguity principle. In R. E. Mayer, *Multimedia Learning* (2nd ed., Ch. 7, pp. 135–152). Cambridge University Press | **依據**：多媒體學習的「空間鄰近原則」——**文字放在對應圖像旁邊，學得比分開放好**（書中報告的中位數效果量約 d = 1.09；後續手冊中 22 項實驗全部支持）。→ 直接支撐 5-1「每個標註旁邊附一句建議」的圖文整合設計 |
+| Dannenberg, Sanchez, Joseph, Capell, Joseph & Saul (1990) | A computer-based multi-media tutor for beginning piano students. *Interface – Journal of New Music Research*, 19(2–3), 155–173 | 相關研究（經典前例）：CMU 的 Piano Tutor，用樂譜追蹤解讀學生演奏、專家系統分析錯誤，並以樂譜圖形、影片、語音給予修正建議。⚠️ 書目來自作者實驗室網頁，未讀全文 |
+| Sokolovskis, Herremans & Chew (2018) | 見第 7 節 | 相關研究：在樂譜位置上標示逐拍正確率的「Precision Map」，是「把問題標回樂譜」的前例 |
+| Riley (2005) | Understanding piano playing through MIDI: Students' perspectives on performance analysis and learning. *American Music Teacher*, 54(6), 33–37 | 相關研究：學生透過 MIDI 分析自己的演奏。⚠️ 書目只從 Hamond et al. (2019) 的參考文獻取得，未查到原文 |
+
+### 10.2 6-1 MR 平台、硬體效能基準與支援拍速
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| **Wessel & Wright (2002)** | Problems and prospects for intimate musical control of computers. *Computer Music Journal*, 26(3), 11–14（原發表於 NIME 2001） | **依據**：數位樂器「動作→聲音」反應的可接受上限約 **10 ms**、變動不超過 1 ms → 6-1 的 MIDI 傳輸延遲目標可以引用（注意：這是聲音回饋；MR 的畫面回饋門檻另以 van Vugt & Tillmann 等文獻比較） |
+| Di Luca (2010)、Friston & Steed (2014) | 見第 7 節 | **依據**：6-1 的延遲基準測試方法（影格計數法） |
+| **Molero, Schez-Sobrino, Vallejo, Glez-Morcillo & Albusac (2021)** | A novel approach to learning music and piano based on mixed reality and gamification. *Multimedia Tools and Applications*, 80(1), 165–186. DOI 10.1007/s11042-020-09678-9 | 相關研究：以 MR＋遊戲化學鋼琴的系統 HoloMusic XP。⚠️ 只讀到摘要片段 |
+| Amm et al. (2024) | 見第 7 節 | 相關研究：頭戴式 MR 鋼琴教學策略 |
+
+**寫法建議**：6-1 的「延遲門檻」可以分兩層引用——MIDI／聲音層用 Wessel & Wright 的 10 ms，畫面層用 van Vugt & Tillmann 的音樂家察覺範圍，再用 Di Luca、Friston & Steed 的方法實測。
