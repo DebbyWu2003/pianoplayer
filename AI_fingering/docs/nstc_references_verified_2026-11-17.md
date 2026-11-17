@@ -415,3 +415,116 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 | Amm et al. (2024) | 見第 7 節 | 相關研究：頭戴式 MR 鋼琴教學策略 |
 
 **寫法建議**：6-1 的「延遲門檻」可以分兩層引用——MIDI／聲音層用 Wessel & Wright 的 10 ms，畫面層用 van Vugt & Tillmann 的音樂家察覺範圍，再用 Di Luca、Friston & Steed 的方法實測。
+
+## 11. 全文連結清單（2026-11-17 整理）
+
+> 「可讀程度」：**全文**＝連結可直接讀全文（開放取用或作者公開版本）；**付費**＝出版社頁面，需學校權限；
+> **書目**＝只有書目／摘要頁。DOI 連結（`https://doi.org/...`）會導向出版社頁面。
+> 連結是 2026-11-17 查證時使用的網址，日後可能失效；失效時用 DOI 或書名搜尋。
+
+### 階段 1：指法預測
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| Parncutt et al. (1997) | https://static.uni-graz.at/fileadmin/_Persoenliche_Webseite/parncutt_richard/Pdfs/PaSlClRaDe97_FingeringModel.pdf | 全文 |
+| Jacobs (2001) | https://acnpsearch.tweb-dev.unibo.it/singlejournalindex/82968845 | 書目 |
+| Sloboda et al. (1998) | https://doi.org/10.1037/0096-1523.24.1.185 | 付費 |
+| Nakamura et al. (2020) | https://arxiv.org/pdf/1904.10237 | 全文 |
+| Guan, Zhao & Li (2022) | https://doi.org/10.1186/s13636-022-00237-8（期刊，CC BY）；https://arxiv.org/pdf/2108.09058（預印本，含資料增強附錄） | 全文 |
+| Hochreiter & Schmidhuber (1997) | https://doi.org/10.1162/neco.1997.9.8.1735 | 付費 |
+| Vaswani et al. (2017) | https://arxiv.org/abs/1706.03762 | 全文 |
+| Ramoneda et al. (2022) | https://eita-nakamura.github.io/articles/Ramoneda_PianoFingeringFromPartiallyAnnotatedScores_2022.pdf | 全文 |
+| Al Kasimi et al. (2007) | https://archives.ismir.net/ismir2007/paper/000355.pdf | 全文 |
+| McFee, Humphrey & Bello (2015) MUDA | https://www.ismir2015.uma.es/articles/228_Paper.pdf | 全文 |
+| Wen et al. (2021) | https://www.ijcai.org/proceedings/2021/631 | 全文 |
+| PianoPlayer（軟體） | https://github.com/marcomusy/pianoplayer | 程式碼 |
+
+### 階段 2：影片指法辨識
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| Akbari & Cheng (2015) claVision | https://www.cs.uleth.ca/~cheng/papers/tmm2015.pdf | 全文 |
+| Goodwin & Green (2013) | https://researchr.org/publication/GoodwinG13 | 書目 |
+| Otsu (1979) | https://doi.org/10.1109/TSMC.1979.4310076 | 付費 |
+| Hartley & Zisserman (2004) | ISBN 9780521540513（教科書，圖書館借閱） | 書本 |
+| Zhang et al. (2020) MediaPipe Hands | https://arxiv.org/abs/2006.10214 | 全文 |
+| PianoVAM (Kim et al., 2025) | https://arxiv.org/abs/2509.08800；資料集 https://huggingface.co/datasets/PianoVAM/PianoVAM_v1 | 全文 |
+| Bello et al. (2005) | https://www.cs.bu.edu/fac/snyder/cs583/Literature%20and%20Resources/bello_onset_tutorial.pdf | 全文 |
+| McFee et al. (2015) librosa | https://proceedings.scipy.org/articles/Majora-7b98e3ed-003.pdf | 全文 |
+| Müller (2015) FMP | https://www.audiolabs-erlangen.de/resources/MIR/FMP/C3/C3.html（配套網站） | 部分 |
+| Koepke et al. (2020) | https://doi.org/10.1109/ICASSP40776.2020.9053115 | 付費 |
+
+### 階段 3：演奏表現與手部伸展
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| Raffel et al. (2014) mir_eval | https://archives.ismir.net/ismir2014/paper/000320.pdf | 全文 |
+| Jabusch et al. (2004) | https://doi.org/10.1002/mds.10671 | 付費 |
+| Repp (1995) | https://doi.org/10.1121/1.413065 | 付費 |
+| PercePiano (Park et al., 2024) | https://europepmc.org/articles/PMC11450231；程式碼 https://github.com/JonghoKimSNU/PercePiano | 全文 |
+| ASAP (Foscarin et al., 2020) | https://ir.webis.de/anthology/2020.ismir_conference-2020.66/；資料集 https://github.com/fosfrancesco/asap-dataset | 全文 |
+| MAESTRO (Hawthorne et al., 2019) | （本次未記錄網址，以書名搜尋 ICLR 2019） | — |
+| Juslin (2000) | https://doi.org/10.1037/0096-1523.26.6.1797 | 付費（APA） |
+| Juslin & Laukka (2003) | https://psycnet.apa.org/doiLanding?doi=10.1037%2F0033-2909.129.5.770 | 付費（APA；台大可到館使用） |
+| **Eerola, Friberg & Bresin (2013)** | https://pmc.ncbi.nlm.nih.gov/articles/PMC3726864/ | 全文 |
+| EMOPIA (Hung et al., 2021) | https://arxiv.org/abs/2108.01374 | 全文 |
+| VGMIDI (Ferreira & Whitehead, 2019) | https://arxiv.org/pdf/2103.06125 | 全文 |
+| Boyle et al. (2015) | https://paskpiano.org/wp-content/uploads/2023/10/Boyle-Boyle-Booker-_APPCA-2015_Dec-2015.pdf | 全文 |
+| Deahl & Wristen (2003) | https://paskpiano.org/principles-of-ergonomics-and-biomechanics/（二手整理；原文在 *American Music Teacher*） | 書目 |
+| Wristen et al. (2006) | https://digitalcommons.unl.edu/musicfacpub/7 | 書目 |
+
+### 階段 4：綜合診斷與個人化建議
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| Benetos et al. (2012) | https://openaccess.city.ac.uk/id/eprint/2094/ | 全文 |
+| Fukuda et al. (2015) | https://zenodo.org/record/851129 | 書目 |
+| Ewert et al. (2016) | https://archives.ismir.net/ismir2016/paper/000123.pdf | 全文 |
+| Wang, Ewert & Dixon (2017) | https://webspace.eecs.qmul.ac.uk/s.e.dixon/pub/2017/WangEwertDixon-TASLP2017.pdf | 全文 |
+| Hori et al. (2019) | https://dblp.org/rec/conf/ciss/HoriWS19 | 書目 |
+| Pelánek (2016) | https://www.fi.muni.cz/~xpelanek/publications/CAE-elo.pdf | 全文 |
+| Ramoneda et al. (2024) CIPI | https://ar5iv.labs.arxiv.org/html/2306.08480 | 全文 |
+| Vygotsky (1978) | 書本（Harvard University Press） | 書本 |
+
+### 階段 5：圖文整合回饋
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| **Hattie & Timperley (2007)** | https://www.uky.edu/~gmswan3/575/Hattie_Timperly_2007.pdf | 全文 |
+| Mayer (2009) 空間鄰近原則 | https://www.cambridge.org/core/books/abs/multimedia-learning/spatial-contiguity-principle/B9B79EDC777C375C7ED410B82EF80247 | 付費 |
+| Dannenberg et al. (1990) Piano Tutor | https://www.cs.cmu.edu/afs/cs/Web/People/rbd/bib-ptutor.html | 書目 |
+| Sokolovskis et al. (2018) | https://www.frontiersin.org/articles/10.3389/fpsyg.2018.02292 | 全文 |
+| Sadakata et al. (2008) | https://www.researchgate.net/publication/248906448_Real-Time_Visual_Feedback_for_Learning_to_Perform_Short_Rhythms_with_Expressive_Variations_in_Timing_and_Loudness | 書目 |
+| Hamond et al. (2019) | https://www.anppom.com.br/revista/index.php/opus/article/view/opus2019c2526（頁面有 PDF 下載） | 全文 |
+| Hamond et al. (2020) | https://doi.org/10.1386/jmte_00015_1 | 付費 |
+| McPherson & Zimmerman (2011) | https://doi.org/10.1093/acprof:osobl/9780199754397.003.0004 | 付費 |
+| Bodily & Verbert (2017) | https://doi.org/10.1109/TLT.2017.2740172 | 付費 |
+| Jabusch et al. (2009) | https://doi.org/10.1016/j.humov.2008.08.001 | 付費 |
+
+### 階段 6：MR 引導
+
+| 文獻 | 連結 | 可讀程度 |
+|---|---|---|
+| van Vugt & Tillmann (2014) | https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3911931/ | 全文 |
+| Wessel & Wright (2002) | https://arxiv.org/abs/2010.01570 | 全文 |
+| Di Luca (2010) | https://doi.org/10.1162/pres_a_00023 | 付費 |
+| Friston & Steed (2014) | https://discovery-pp.ucl.ac.uk/1418958/1/Friston%20Latency%20Measurement%20b.pdf | 全文 |
+| Molero et al. (2021) | https://doi.org/10.1007/s11042-020-09678-9 | 付費 |
+| Amm et al. (2024) | https://www.frontiersin.org/articles/10.3389/frvir.2024.1397154/full | 全文 |
+| Wilson & Pfeiffer (2023) | https://www.frontiersin.org/articles/10.3389/frvir.2023.1207397/full | 全文 |
+| HoloKeys (Hackl & Anthes, 2017) | https://ceur-ws.org/Vol-2009/fmt-proceedings-2017-paper19.pdf | 全文 |
+| piARno (Rigby et al., 2020) | https://doi.org/10.1145/3441000.3441039 | 付費 |
+| Zhu et al. (2013) | https://www.cs.ucdavis.edu/~neff/papers/cav1477.pdf | 全文 |
+| Yamamoto et al. (2010) | https://www.jstage.jst.go.jp/article/tvrsj/15/3/15_KJ00007408731/_article | 全文 |
+| FürElise (Wang et al., 2024) | https://arxiv.org/abs/2410.05791 | 全文 |
+| BACH (Jiao et al., 2025) | https://onlinelibrary.wiley.com/doi/10.1002/cav.70044 | 付費 |
+
+### 設備與外部數據（非學術文獻）
+
+| 項目 | 連結 |
+|---|---|
+| OptoFidelity 透視延遲量測 | https://mixed-news.com/en/quest-3-vision-pro-passthrough-latency-measurement/ |
+| Vision Pro 台灣上市 | https://technews.tw/2024/12/03/vision-pro-in-taiwan/ |
+| PianoVision | https://www.meta.com/experiences/pianovision/5271074762922599/ |
+| Meta Quest 最低年齡 | https://roadtovr.com/meta-quest-age-limit-10-years/ |
+| 琴鍵尺寸 | https://en.wikipedia.org/wiki/Musical_keyboard |
