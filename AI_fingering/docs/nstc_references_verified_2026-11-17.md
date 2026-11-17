@@ -26,7 +26,7 @@
 
 | 子項 | ✅ 已查證 | 📄 既有調查 |
 |---|---|---|
-| **1-1** 指法資料前處理與特徵設計 | Nakamura et al. (2020)：PIG 資料集〔驗證〕 | Yonebayashi et al. (2007) HMM、Pitch-difference 匹配模型 (2021)〔相關研究〕 |
+| **1-1** 指法資料前處理與特徵設計 | Nakamura et al. (2020)：PIG 資料集〔驗證〕；**（第 9 節補查）** Guan, Zhao & Li (2022)：音高差特徵與資料增強方法〔依據〕；McFee et al. (2015) MUDA、Wen et al. (2021)：資料增強〔依據〕；Musy, PianoPlayer：成本特徵〔依據：工具〕；Ramoneda et al. (2022)、Al Kasimi et al. (2007)〔相關研究〕 | Yonebayashi et al. (2007) HMM〔相關研究〕 |
 | **1-2** 序列模型架構建立與比較 | Hochreiter & Schmidhuber (1997) LSTM；Vaswani et al. (2017) Transformer〔依據〕；Nakamura et al. (2020) 多標註者比對〔驗證〕 | Ramoneda & Miron (2021) 強化學習、Checklist Models (2022)〔相關研究〕 |
 | **1-3** 演奏規則約束與解碼優化 | Parncutt et al. (1997)、Jacobs (2001)：標準手型跨度限制〔依據〕；Sloboda et al. (1998)：模型困難度與正確率負相關〔依據〕 | — |
 | **2-1** 鍵盤偵測、定位校正與拍攝條件 | Hartley & Zisserman (2004) 單應性透視校正〔依據〕；Otsu (1979) 自動二值化〔依據〕；琴鍵尺寸〔依據〕；**（第 8 節補查）** Akbari & Cheng (2015) claVision、Goodwin & Green (2013) 鍵盤偵測〔相關研究〕 | Lee et al. (2019, WACV)〔相關研究〕 |
@@ -377,3 +377,19 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 | PianoVAM (Kim et al., 2025) | 見第 2 節 | 驗證資料；其 v1.1 版本曾修正部分影片與 MIDI 不同步的檔案，顯示對齊是實務上真實存在的問題 |
 
 **未列入（查證不足或性質不同）**：OMAPS 資料集（手動對齊，只查到 GitHub）、R3／「Pay Attention to the Keys」（IJCAI 2025，作者未核對）、Suteparuk 學生報告、2020 ACM「Robust Piano Music Transcription」（作者未核對）。
+
+## 9. 補查：1-1 指法資料前處理與特徵設計（2026-11-17）
+
+先核對程式：1-1 的特徵包含音高差、時間、黑白鍵、和弦結構，以及 PianoPlayer 算出的建議指法／成本（`pig_pipeline.py`）；
+資料增強依 `augment_data_markov.py`，是**忠實重現 Guan & Zhao 論文附錄的方法**——從 PIG 訓練集統計指法轉移機率，再生成合成序列。
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| **Guan, Zhao & Li (2022)** | Estimation of playable piano fingering by pitch-difference fingering match model. *EURASIP Journal on Audio, Speech, and Music Processing*, 2022, 7. DOI 10.1186/s13636-022-00237-8（CC BY 4.0）；預印本 arXiv:2108.09058 | **依據（原列「既有調查」，改為已查證）**：以音高差為核心特徵的指法模型，並提出 IFR 可彈性指標；**本專案的資料增強方法直接重現其附錄**（附錄見 arXiv 版）。⚠️ 期刊版與 arXiv 版標題、IFR 名稱、報告的提升幅度略有不同，引用以期刊版為主 |
+| McFee, Humphrey & Bello (2015) | A software framework for musical data augmentation. *Proc. 16th International Society for Music Information Retrieval Conference (ISMIR 2015)*, Málaga | 依據：音樂資料增強的代表性框架（MUDA）；⚠️ 頁碼未查到 |
+| Wen et al. (2021) | Wen, Q., Sun, L., Yang, F., Song, X., Gao, J., Wang, X., & Xu, H. Time series data augmentation for deep learning: A survey. *Proc. IJCAI 2021* (Survey Track), 4653–4660. DOI 10.24963/ijcai.2021/631 | 依據：序列資料增強的回顧，可說明「以統計模型生成合成序列」屬於常見的增強類別 |
+| Musy, M. | *PianoPlayer*（開源軟體，MIT 授權）. https://github.com/marcomusy/pianoplayer（有 Zenodo DOI，撰寫時從 repo 徽章取得正確編號） | 依據（工具）：本專案的 PianoPlayer 成本特徵與對照公式來源；以軟體引用格式引用 |
+| Ramoneda, Jeong, Nakamura, Serra & Miron (2022) | Automatic piano fingering from partially annotated scores using autoregressive neural networks. *Proc. 30th ACM International Conference on Multimedia (MM '22)*, 6502–6510. DOI 10.1145/3503161.3548372 | 相關研究：自回歸神經網路指法預測，並釋出由 MuseScore 樂譜整理的 ThumbSet 資料集 → 1-1 若要擴充訓練資料可參考 |
+| Al Kasimi, Nichols & Raphael (2007) | A simple algorithm for automatic generation of polyphonic piano fingerings. *Proc. 8th International Conference on Music Information Retrieval (ISMIR 2007)*, Vienna, 355–356 | 相關研究：以動態規劃處理多聲部（和弦）指法，屬規則／最佳化派前例 |
+
+→ 1-1 從 3 篇增為 7 篇（已查證 6、既有調查 1）。
