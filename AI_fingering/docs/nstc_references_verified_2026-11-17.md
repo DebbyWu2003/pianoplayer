@@ -29,9 +29,9 @@
 | **1-1** 指法資料前處理與特徵設計 | Nakamura et al. (2020)：PIG 資料集〔驗證〕 | Yonebayashi et al. (2007) HMM、Pitch-difference 匹配模型 (2021)〔相關研究〕 |
 | **1-2** 序列模型架構建立與比較 | Hochreiter & Schmidhuber (1997) LSTM；Vaswani et al. (2017) Transformer〔依據〕；Nakamura et al. (2020) 多標註者比對〔驗證〕 | Ramoneda & Miron (2021) 強化學習、Checklist Models (2022)〔相關研究〕 |
 | **1-3** 演奏規則約束與解碼優化 | Parncutt et al. (1997)、Jacobs (2001)：標準手型跨度限制〔依據〕；Sloboda et al. (1998)：模型困難度與正確率負相關〔依據〕 | — |
-| **2-1** 鍵盤偵測、定位校正與拍攝條件 | Hartley & Zisserman (2004) 單應性透視校正〔依據〕；琴鍵尺寸〔依據〕 | Lee et al. (2019, WACV)〔相關研究〕 |
+| **2-1** 鍵盤偵測、定位校正與拍攝條件 | Hartley & Zisserman (2004) 單應性透視校正〔依據〕；Otsu (1979) 自動二值化〔依據〕；琴鍵尺寸〔依據〕；**（第 8 節補查）** Akbari & Cheng (2015) claVision、Goodwin & Green (2013) 鍵盤偵測〔相關研究〕 | Lee et al. (2019, WACV)〔相關研究〕 |
 | **2-2** 手部偵測與彈奏手指判定 | Zhang et al. (2020) MediaPipe Hands〔依據〕；PianoVAM（半自動指法標註）〔驗證〕 | Moryossef et al. (2023)；Wang (2025)〔相關研究〕 |
-| **2-3** 影片與 MIDI 時間對齊、公開資料集驗證 | Müller (2015) 動態時間校正（DTW）〔依據〕；PianoVAM〔驗證〕 | — |
+| **2-3** 影片與 MIDI 時間對齊、公開資料集驗證 | **（第 8 節修正＋補查）** Bello et al. (2005) 起音偵測〔依據〕；McFee et al. (2015) librosa〔依據：實作工具〕；Müller (2015) 音樂同步總論〔依據〕；PianoVAM〔驗證〕；Koepke et al. (2020) 視覺鋼琴轉譜〔相關研究〕 | — |
 | **3-1** 多面向聲音表現量測 | Raffel et al. (2014) mir_eval 音符 F1〔依據〕；Jabusch et al. (2004) 均勻度〔依據〕；Repp (1995) 圓滑奏〔依據〕；PercePiano (Park et al., 2024)、ASAP (Foscarin et al., 2020)〔驗證〕 | Li (2026) 表情度評估〔相關研究〕 |
 | **3-2** 情緒表現線索量測 | Juslin (2000)、Juslin & Laukka (2003)〔依據：理論框架〕；**Eerola, Friberg & Bresin (2013)**〔依據：各情緒線索方向〕；EMOPIA (Hung et al., 2021)、VGMIDI (Ferreira & Whitehead, 2019)、PercePiano「低／高能量」面向〔驗證〕 | Liu & Xu (2015)〔相關研究〕 |
 | **3-3** 手掌跨度估測與伸展負荷計算 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；Boyle et al. (2015)、Deahl & Wristen (2003)〔研究動機〕；PianoVAM〔驗證〕；琴鍵尺寸〔依據〕 | — |
@@ -140,7 +140,7 @@
 | Sloboda, Clarke, Parncutt & Raekallio (1998) | Determinants of finger choice in piano sight-reading. *J. Exp. Psychol.: HPP*, 24(1), 185–203. DOI 10.1037/0096-1523.24.1.185 | 1-3：16 位鋼琴家視奏 Czerny，與 Parncutt 模型比較 |
 | Hartley & Zisserman (2004) | *Multiple View Geometry in Computer Vision* (2nd ed.). Cambridge University Press. ISBN 9780521540513 | 2-1 單應性 |
 | Zhang et al. (2020) | MediaPipe Hands: On-device real-time hand tracking. arXiv:2006.10214（CVPR 2020 Workshop on CV for AR/VR） | 2-2；⚠️ 研討會名稱來自 arXiv 註記 |
-| Müller (2015) | *Fundamentals of Music Processing: Audio, Analysis, Algorithms, Applications*. Springer. ISBN 978-3-319-21944-8（第 3 章：音樂同步與 DTW） | 2-3 |
+| Müller (2015) | *Fundamentals of Music Processing: Audio, Analysis, Algorithms, Applications*. Springer. ISBN 978-3-319-21944-8（第 3 章：音樂同步與 DTW；第 6 章：起音／新穎度曲線） | 2-3 總論（⚠️ 本系統沒有用 DTW，見第 8 節） |
 | Raffel et al. (2014) | mir_eval: A transparent implementation of common MIR metrics. *Proc. ISMIR 2014* (Taipei), 367–372 | 3-1 音符 F1 |
 | Foscarin et al. (2020) | ASAP: A dataset of aligned scores and performances for piano transcription. *Proc. ISMIR 2020*, 534–541 | 3-1、4-1；222 份樂譜對齊 1,068 段演奏（GitHub 寫 236/1,067，版本不同） |
 | Hawthorne et al. (2019) | Enabling factorized piano music modeling and generation with the MAESTRO dataset. *ICLR 2019* | 4-1 職業演奏基準；ASAP 的演奏主要來自 MAESTRO |
@@ -346,3 +346,34 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 → 本計畫 6-3 以量化技術驗證為主，可主張「補足前人少有的系統層級量測」；量測方法引用 Di Luca (2010)、Friston & Steed (2014)。
 
 **未列入（查證不足）**：Pianow（香港大學 2017 學生專題）、Piano AR (2011)、FunPianoAR (2019)、KTH 手部視覺化論文（網站擋查證）。
+
+## 8. 補查：2-1 鍵盤偵測、2-3 影片與 MIDI 對齊（2026-11-17）
+
+### 8.1 修正：2-3 的方法不是 DTW
+
+先前對照表寫 2-3 依據 Müller (2015) 的 DTW，但核對程式 `audio_midi_align.py` 後發現：本系統是
+**抽出影片音軌的起音強度曲線（spectral flux），和 MIDI 音符起音曲線做交叉相關（cross-correlation），找一個固定時間差**。
+因為影片與 MIDI 來自同一場演奏、只差起始點，不需要能處理變速的 DTW。→ 依據改為起音偵測文獻，Müller 只當音樂同步總論。
+
+### 8.2 2-1 鍵盤偵測與校正
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| **Akbari & Cheng (2015)** | Real-time piano music transcription based on computer vision. *IEEE Transactions on Multimedia*, 17(12), 2113–2121. DOI 10.1109/TMM.2015.2473702 | **最接近的前例（已讀全文）**：claVision 以俯拍攝影機做視覺轉譜。鍵盤偵測流程：Hough 直線找四邊 → 單應性轉換校正成矩形 → 以「下 1/3 最亮、上 2/3 黑鍵數最多」挑出鍵盤 → **Otsu 二值化＋連通元件數黑鍵**。跟本計畫 2-1「以黑鍵亮度特徵＋Otsu 定位」做法高度相近，可直接引用為方法依據與比較對象 |
+| Goodwin & Green (2013) | Key detection for a virtual piano teacher. *Proc. 28th International Conference on Image and Vision Computing New Zealand (IVCNZ 2013)*, 282–287. IEEE | 相關研究：網路攝影機畫面辨識琴鍵，容許鏡頭移動與琴鍵遮擋（後人摘要：Hough＋二值化）；⚠️ 只查到書目與二手描述 |
+| Otsu (1979) | A threshold selection method from gray-level histograms. *IEEE Transactions on Systems, Man, and Cybernetics*, 9(1), 62–66. DOI 10.1109/TSMC.1979.4310076 | 依據：自動二值化門檻（本系統與 claVision 都用） |
+
+**本計畫與前例的差異**：claVision 要求攝影機固定在鍵盤正上方，本計畫面對的是學習者自行拍攝、角度不一的影片，
+因此 2-1 另外做「拍攝條件分析」並以 PianoVAM 官方角點驗證定位誤差——這是可以主張的延伸。
+
+### 8.3 2-3 影片與 MIDI 時間對齊
+
+| 文獻 | 完整出處 | 用途與內容 |
+|---|---|---|
+| **Bello et al. (2005)** | Bello, J. P., Daudet, L., Abdallah, S., Duxbury, C., Davies, M., & Sandler, M. B. A tutorial on onset detection in music signals. *IEEE Transactions on Speech and Audio Processing*, 13(5), 1035–1047. DOI 10.1109/TSA.2005.851998 | **依據**：起音偵測的經典回顧，spectral flux 是其中的標準方法 → 支撐「用起音強度曲線對齊」 |
+| McFee et al. (2015) | librosa: Audio and music signal analysis in Python. *Proc. 14th Python in Science Conference (SciPy 2015)*, 18–24 | 依據（實作工具）：`librosa.onset.onset_strength`；⚠️ 結束頁碼只查到起始頁 18 |
+| Müller (2015) | 見 1.7 | 音樂同步總論 |
+| Koepke, Wiles, Moses & Zisserman (2020) | Sight to sound: An end-to-end approach for visual piano transcription. *Proc. IEEE ICASSP 2020*, 1838–1842. DOI 10.1109/ICASSP40776.2020.9053115 | 相關研究：從鋼琴演奏影片直接預測音符起音；說明「純視覺判斷按鍵時機」很難，支持本計畫改用**音訊對齊**的設計 |
+| PianoVAM (Kim et al., 2025) | 見第 2 節 | 驗證資料；其 v1.1 版本曾修正部分影片與 MIDI 不同步的檔案，顯示對齊是實務上真實存在的問題 |
+
+**未列入（查證不足或性質不同）**：OMAPS 資料集（手動對齊，只查到 GitHub）、R3／「Pay Attention to the Keys」（IJCAI 2025，作者未核對）、Suteparuk 學生報告、2020 ACM「Robust Piano Music Transcription」（作者未核對）。
