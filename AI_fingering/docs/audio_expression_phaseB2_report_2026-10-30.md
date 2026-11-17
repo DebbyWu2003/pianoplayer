@@ -87,3 +87,13 @@ Vocal Expression and Music Performance: Different Channels, Same Code?*
   誠實記錄過程，維持原預設值不變，沒有寫得出頁碼（因為沒讀到原文）。
 - [x] 權重起始值全部是 1，寫成常數，註明「假設值，待 B4 校準」。
 - [x] 「不指定」模式查表回傳 `None`，不硬套。
+
+---
+
+## 補記（2026-11-17）：線索方向依據改為 Eerola et al. (2013)
+
+Juslin & Laukka (2003) 原文對照表無法取得（APA 付費資料庫，台科大未訂閱），改以開放取用的
+Eerola, Friberg & Bresin (2013, *Frontiers in Psychology*, 4, 487) 為線索方向依據。對照其 Table 1 後，
+`emotion_cue_profiles.py` 的速度／音量／奏法三欄與論文一致，**數值不需修改**；唯一疑點是「不安」的音量
+（論文把憤怒與恐懼合併為「恐怖」，結果是變大聲），維持現值並列為限制。碩論與國科會計畫書的引用寫法見
+`docs/nstc_references_verified_2026-11-17.md` 第 6 節。

@@ -1,0 +1,319 @@
+# 國科會計畫書：方法依據文獻與外部數據查證紀錄（2026-11-17）
+
+> **這份文件給誰看**：之後撰寫 CM03「國內外相關研究」「重要參考文獻」「研究方法」「可能遭遇之困難」的人。
+> 這裡的每一筆都已上網核對過出處（2026-11-17），可直接引用；「⚠️」標記的是仍有限制或待確認的地方。
+>
+> **跟其他文獻文件的分工**：
+> - 本文件：**方法依據**（每個子項「依據」欄引用的文獻）＋外部事實數據（設備、資料集）。
+> - `related_work_survey_2026-10-29.md`、`related_work_deep_dive_2026-10-29.md`：**競爭／類似系統**
+>   （Li 2026、Wang 2025、Takegawa 2011 等），用於說明研究原創性。
+> - 計畫規劃：`../../nstc_proposal_plan_2026-11-06.md`（文獻回顧分類構想在第2節第4項）。
+
+---
+
+## 0. 子項目 → 文獻對照表（先看這裡）
+
+**標記說明**：
+- ✅ **已查證**：2026-11-17 核對過出處，完整書目見本文件第 1～3 節，可直接引用。
+- 📄 **既有調查**：出自 `related_work_survey_2026-10-29.md` §8（多為競爭／類似研究），查證程度依該表
+  （多數只讀到摘要），寫進「國內外相關研究」前要看該表的查證欄。
+
+「用途」：**依據**＝支撐方法的理論或算法；**驗證**＝驗證用的資料或指標；**相關研究**＝前人類似做法，用於比較、說明原創性。
+
+（2026-11-17 第二輪：原本「💡 建議補」的項目已全部查證並改列 ✅；四個文獻缺口已補查，見第 1.7～1.9 節。）
+
+### 第一年
+
+| 子項 | ✅ 已查證 | 📄 既有調查 |
+|---|---|---|
+| **1-1** 指法資料前處理與特徵設計 | Nakamura et al. (2020)：PIG 資料集〔驗證〕 | Yonebayashi et al. (2007) HMM、Pitch-difference 匹配模型 (2021)〔相關研究〕 |
+| **1-2** 序列模型架構建立與比較 | Hochreiter & Schmidhuber (1997) LSTM；Vaswani et al. (2017) Transformer〔依據〕；Nakamura et al. (2020) 多標註者比對〔驗證〕 | Ramoneda & Miron (2021) 強化學習、Checklist Models (2022)〔相關研究〕 |
+| **1-3** 演奏規則約束與解碼優化 | Parncutt et al. (1997)、Jacobs (2001)：標準手型跨度限制〔依據〕；Sloboda et al. (1998)：模型困難度與正確率負相關〔依據〕 | — |
+| **2-1** 鍵盤偵測、定位校正與拍攝條件 | Hartley & Zisserman (2004) 單應性透視校正〔依據〕；琴鍵尺寸〔依據〕 | Lee et al. (2019, WACV)〔相關研究〕 |
+| **2-2** 手部偵測與彈奏手指判定 | Zhang et al. (2020) MediaPipe Hands〔依據〕；PianoVAM（半自動指法標註）〔驗證〕 | Moryossef et al. (2023)；Wang (2025)〔相關研究〕 |
+| **2-3** 影片與 MIDI 時間對齊、公開資料集驗證 | Müller (2015) 動態時間校正（DTW）〔依據〕；PianoVAM〔驗證〕 | — |
+| **3-1** 多面向聲音表現量測 | Raffel et al. (2014) mir_eval 音符 F1〔依據〕；Jabusch et al. (2004) 均勻度〔依據〕；Repp (1995) 圓滑奏〔依據〕；PercePiano (Park et al., 2024)、ASAP (Foscarin et al., 2020)〔驗證〕 | Li (2026) 表情度評估〔相關研究〕 |
+| **3-2** 情緒表現線索量測 | Juslin (2000)、Juslin & Laukka (2003)〔依據：理論框架〕；**Eerola, Friberg & Bresin (2013)**〔依據：各情緒線索方向〕；EMOPIA (Hung et al., 2021)、VGMIDI (Ferreira & Whitehead, 2019)、PercePiano「低／高能量」面向〔驗證〕 | Liu & Xu (2015)〔相關研究〕 |
+| **3-3** 手掌跨度估測與伸展負荷計算 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；Boyle et al. (2015)、Deahl & Wristen (2003)〔研究動機〕；PianoVAM〔驗證〕；琴鍵尺寸〔依據〕 | — |
+
+### 第二年
+
+| 子項 | ✅ 已查證 | 📄 既有調查 |
+|---|---|---|
+| **4-1** 段落層級問題整合與練習優先排序 | **相關研究（缺口已補）**：Benetos et al. (2012)、Fukuda et al. (2015)、Ewert et al. (2016)、Wang et al. (2017)、Hori et al. (2019) 錯誤偵測與練習評估；ASAP、MAESTRO (Hawthorne et al., 2019)〔驗證：職業演奏基準〕；PIG 標註者不一致〔依據：指法偏離不直接算錯〕 | Kawamura et al. (2026) Profy〔相關研究〕 |
+| **4-2** 依手型之替代指法建議 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；Deahl & Wristen (2017) 專書〔依據〕；Nakamura et al. (2020)〔驗證(b)〕；PianoVAM〔驗證(c)〕 | survey F4〔相關研究〕 |
+| **4-3** 曲目技巧特徵與弱點導向選曲 | Vygotsky (1978) 最近發展區、Pelánek (2016) Elo〔依據〕；CIPI Henle 分級〔驗證〕 | Ramoneda et al. (2022；2024)；Utility-based scaffold (2021)〔相關研究〕 |
+| **（混合曲庫）** | PIG、CIPI 資料集事實（第 2 節） | Ramoneda et al. (2024) CIPI |
+| **5-1** 空間維度標註與建議文字 | Hattie & Timperley (2007)〔依據〕 | Profy (2026)；Lee et al. (2019)〔相關研究〕 |
+| **5-2** 時間與多面向表現視覺化 | Hattie & Timperley (2007)〔依據〕；**（缺口已補）** Sadakata et al. (2008)、Hamond et al. (2019; 2020) 視覺回饋研究〔依據／相關研究〕 | Profy (2026) |
+| **5-3** 練習歷程追蹤 | Jabusch et al. (2009)：均勻度隨練習量改善〔依據〕 | — |
+| **6-1** MR 平台、效能基準與支援拍速 | OptoFidelity 量測、PianoVision、Meta 年齡規範〔可行性〕；van Vugt & Tillmann (2014)〔驗證〕 | Wijaya et al. (2020)；Lin & Liu (2006)〔相關研究〕 |
+| **6-2** 虛擬雙手示範動作生成 | Parncutt et al. (1997)、Jacobs (2001)〔依據〕；**（缺口已補）** Zhu et al. (2013)、Yamamoto et al. (2010)、Wang et al. (2024) FürElise、Jiao et al. (2025) BACH〔依據／相關研究〕 | Wijaya et al. (2020) |
+| **6-3** MR 系統技術驗證 | 琴鍵尺寸、van Vugt & Tillmann (2014)〔驗證〕 | — |
+
+### 計畫定位／TA
+
+| 主題 | ✅ 已查證 | 📄 既有調查 |
+|---|---|---|
+| 現有工具的缺口 | PianoVision（競品） | Flowkey 評測；ROLI AI Music Coach (2026) |
+| 手小學習者與傷害預防 | Boyle et al. (2015)、Deahl & Wristen (2003; 2017) | — |
+
+### 缺口補查結論（寫計畫書時怎麼用）
+
+1. **2-1、2-3**：已補標準文獻（Hartley & Zisserman；Müller）。
+2. **5-2 視覺回饋**：有實證研究支持「即時／事後視覺回饋有助演奏學習」（Sadakata 2008 節奏與力度；
+   Hamond 2019/2020 鋼琴課堂力度回饋）。⚠️ 但 Hamond 的樣本很小（2 堂課），且觀察到師生並未系統性使用，
+   寫法要保守：「已有研究顯示視覺回饋具潛力，但如何設計讓學習者看懂仍待研究」——正好是階段5 的切入點。
+3. **6-2 手部動畫**：已有完整研究脈絡，可分兩派寫：
+   - **規則／幾何派**：Yamamoto et al. (2010) 反向運動學＋關鍵影格；Zhu et al. (2013) 把指法當圖問題、用動作捕捉平滑。
+     ——跟本計畫最接近（輸入同樣是指法），**建議 6-2 主要參考這派**。
+   - **資料驅動派**：FürElise (2024) 動作捕捉＋強化學習的物理模擬；BACH (2025) 兩階段深度學習。
+     ——品質高但需要大量手部動作資料與運算，適合寫成「未來方向」或「本計畫不採用的理由」。
+   - **本計畫差異**：前人目標是「動畫好看」，本計畫的虛擬手要**依學習者手掌大小縮放**、**疊在真實鍵盤上當教學示範**。
+4. **4-1 整合排序**：前人研究集中在「逐音錯誤偵測」（漏音、多音、彈錯）與練習過程視覺化；
+   **沒找到「整合多個面向（錯音、節奏、力度、伸展）並排出段落練習優先順序」的研究**——可以主張為本計畫的貢獻，
+   寫法：「既有研究多聚焦於逐音錯誤偵測，較少整合多面向表現並轉化為練習優先順序」。
+   ⚠️ 搜尋只到摘要層級，不能寫「完全沒有人做過」，要寫「較少」。
+
+---
+
+## 1. 依文獻回顧分類整理
+
+### 1.1 指法辨識與預測方法（階段1、1-3、4-2）
+
+| 文獻 | 完整出處 | 計畫中用途 | 備註 |
+|---|---|---|---|
+| Parncutt, Sloboda, Clarke, Raekallio & Desain (1997) | An ergonomic model of keyboard fingering for melodic fragments. *Music Perception*, 14(4), 341–382. | 3-3 伸展模型的基礎：各指對舒適/可行/放鬆跨度；1-3、4-2 共用手部模型 | ⚠️ 原模型**只處理右手、單音旋律片段**；和弦、左手需自行延伸，寫「可能遭遇之困難」時要提。全文 PDF 在作者 Graz 大學網頁 |
+| Jacobs (2001) | Refinements to the ergonomic model for keyboard fingering of Parncutt, Sloboda, Clarke, Raekallio, and Desain. *Music Perception*, 18(4), 505–511. | 把跨度從「半音數」改成物理距離，才能依手掌大小縮放 | 修正後模型更能預測鋼琴家在 Czerny 練習曲開頭的實際指法 |
+| Sloboda, Clarke, Parncutt & Raekallio (1998) | Determinants of finger choice in piano sight-reading. *J. Exp. Psychol.: HPP*, 24(1), 185–203. | 可補強：Parncutt 模型算出的困難度與演奏正確率呈負相關 | 已核對（第二輪） |
+| Nakamura, Saito & Yoshii (2020) | Statistical learning and estimation of piano fingering. *Information Sciences*, 517, 68–85. | PIG 資料集出處；1-2 驗證採其多標註者比對方式 | arXiv:1904.10237 |
+
+### 1.2 手掌大小與鋼琴演奏人體工學（3-3、4-2、TA）
+
+| 文獻 | 完整出處 | 計畫中用途 | 備註 |
+|---|---|---|---|
+| Boyle, Boyle & Booker (2015) | Pianist hand spans: Gender and ethnic differences and implications for piano playing. *Proceedings of the 12th Australasian Piano Pedagogy Conference*, Melbourne. | 手掌跨度有性別、族群差異（473 位成人鋼琴家） | ⚠️ **研討會論文，不是期刊**；部分數字來自作者團體網站（PASK）的二手整理 |
+| Deahl & Wristen (2003) | Strategies for small-handed pianists. *American Music Teacher*, 52(6), 21–25. | 手小者彈奏時需更大幅度的手腕動作，受傷風險較高 → 支撐「傷害預防」社會價值 | **已更正**：原本誤寫成「窄鍵盤讓表現變好」 |
+| Wristen, Jung, Wismer & Hallbeck (2006) | Assessment of muscle activity and joint angles in small-handed pianists: A pilot study on the 7/8-sized keyboard. *Medical Problems of Performing Artists*, 21(1), 3–9. | 窄鍵盤研究 | ⚠️ 只有 2 位受試者，**建議不引用或只當旁證** |
+| Deahl & Wristen (2017) | *Adaptive Strategies for Small-Handed Pianists*. Oxford University Press. | 可補充：手小鋼琴家的調整策略（如重新分配和弦） | 專書，未讀全文 |
+
+### 1.3 演奏表現與情緒評估（3-1、3-2）
+
+| 文獻 | 完整出處 | 計畫中用途 | 備註 |
+|---|---|---|---|
+| Jabusch, Vauth & Altenmüller (2004) | Quantification of focal dystonia in pianists using scale analysis. *Movement Disorders*, 19(2), 171–180. | 3-1 節奏/均勻度：以 MIDI 音階的音符間隔（IOI）標準差量化演奏精確度 | 後續研究稱此指標有效、可靠、精確 |
+| Jabusch et al. (2009) | *Human Movement Science*, 28(1), 74–84（見 1.7）. | 可補充：均勻度會隨練習量改善 → 適合當進步指標（5-3） | 已核對（第二輪） |
+| Repp (1995) | Acoustics, perception, and production of legato articulation on a digital piano. *JASA*, 97(6), 3862–3874. DOI 10.1121/1.413065 | 3-1 奏法：圓滑奏時相鄰音的重疊時間 | **已更正**：原本誤寫成 Repp (1997) |
+| Juslin (2000) | Cue utilization in communication of emotion in music performance: Relating performance to perception. *J. Exp. Psychol.: HPP*, 26(6), 1797–1813. | 3-2 lens model：演奏者用速度、力度、奏法等線索傳達情緒 | |
+| Juslin & Laukka (2003) | Communication of emotions in vocal expression and music performance: Different channels, same code? *Psychological Bulletin*, 129(5), 770–814. | 3-2 情緒 → 線索對照表 | ⚠️ 原文表格未取得（TODO 已列：去學校圖書館查） |
+| **Eerola, Friberg & Bresin (2013)** | Emotional expression in music: Contribution, linearity, and additivity of primary musical cues. *Frontiers in Psychology*, 4, 487. DOI 10.3389/fpsyg.2013.00487（CC BY 開放取用，PMC3726864） | **3-2 線索方向的主要依據**（2026-11-17 起取代 J&L 原文對照表） | 已讀全文結果表，見第 6 節 |
+| Park et al. (2024) | PercePiano. *Scientific Reports*, 14. DOI 10.1038/s41598-024-73810-0 | 3-1 效標效度：專家感知評分 | 見第 2 節資料集限制 |
+
+### 1.4 適性化學習（4-3）
+
+| 文獻 | 完整出處 | 計畫中用途 |
+|---|---|---|
+| Pelánek (2016) | Applications of the Elo rating system in adaptive educational systems. *Computers & Education*, 98, 169–179. | 4-3 能力追蹤：把學習者作答視為與題目的「比賽」，同時估計能力與題目難度 |
+| Ramoneda et al.（CIPI） | 見 `related_work_survey_2026-10-29.md` 與 `cipi_difficulty_handoff_2026-11-16.md` | 4-3 難度分級外部驗證（Henle 1～9 級） |
+
+### 1.5 回饋設計（階段5）
+
+| 文獻 | 完整出處 | 計畫中用途 |
+|---|---|---|
+| Hattie & Timperley (2007) | The power of feedback. *Review of Educational Research*, 77(1), 81–112. DOI 10.3102/003465430298487 | 5-1 圖文整合的依據：有效回饋要回答「目前表現如何」與「下一步怎麼做」 |
+
+### 1.6 延遲感知（6-1、6-3）
+
+| 文獻 | 內容 | 計畫中用途 | 備註 |
+|---|---|---|---|
+| van Vugt & Tillmann (2014), PLoS ONE | 彈奏時聲音延遲的察覺門檻：音樂家約 102±65 ms、非音樂家約 180±104 ms | 6-3 延遲結果的比較基準 | 量的是「按鍵→聲音」，不是「按鍵→畫面」 |
+| Bishop et al. (2014) 等 | 鋼琴家對影音不同步較敏感；影音延遲可察覺約 20 ms 起 | 同上 | ⚠️ 數字來自搜尋摘要，引用前讀原文 |
+
+**結論**：沒有單一公認的「可接受延遲」門檻。6-3 寫成「回報實測延遲，並與文獻中音樂家之延遲察覺範圍比較」，不寫死數字。
+
+### 1.7 標準方法文獻（第二輪查證）
+
+| 文獻 | 完整出處 | 用途 |
+|---|---|---|
+| Hochreiter & Schmidhuber (1997) | Long short-term memory. *Neural Computation*, 9(8), 1735–1780. DOI 10.1162/neco.1997.9.8.1735 | 1-2 |
+| Vaswani et al. (2017) | Attention is all you need. *Advances in Neural Information Processing Systems 30 (NeurIPS 2017)*, 6000–6010. arXiv:1706.03762 | 1-2 |
+| Sloboda, Clarke, Parncutt & Raekallio (1998) | Determinants of finger choice in piano sight-reading. *J. Exp. Psychol.: HPP*, 24(1), 185–203. DOI 10.1037/0096-1523.24.1.185 | 1-3：16 位鋼琴家視奏 Czerny，與 Parncutt 模型比較 |
+| Hartley & Zisserman (2004) | *Multiple View Geometry in Computer Vision* (2nd ed.). Cambridge University Press. ISBN 9780521540513 | 2-1 單應性 |
+| Zhang et al. (2020) | MediaPipe Hands: On-device real-time hand tracking. arXiv:2006.10214（CVPR 2020 Workshop on CV for AR/VR） | 2-2；⚠️ 研討會名稱來自 arXiv 註記 |
+| Müller (2015) | *Fundamentals of Music Processing: Audio, Analysis, Algorithms, Applications*. Springer. ISBN 978-3-319-21944-8（第 3 章：音樂同步與 DTW） | 2-3 |
+| Raffel et al. (2014) | mir_eval: A transparent implementation of common MIR metrics. *Proc. ISMIR 2014* (Taipei), 367–372 | 3-1 音符 F1 |
+| Foscarin et al. (2020) | ASAP: A dataset of aligned scores and performances for piano transcription. *Proc. ISMIR 2020*, 534–541 | 3-1、4-1；222 份樂譜對齊 1,068 段演奏（GitHub 寫 236/1,067，版本不同） |
+| Hawthorne et al. (2019) | Enabling factorized piano music modeling and generation with the MAESTRO dataset. *ICLR 2019* | 4-1 職業演奏基準；ASAP 的演奏主要來自 MAESTRO |
+| Hung et al. (2021) | EMOPIA: A multi-modal pop piano dataset for emotion recognition and emotion-based music generation. *Proc. ISMIR 2021*, 318–325 | 3-2；約 1,087 片段（版本間數字略異） |
+| Ferreira & Whitehead (2019) | Learning to generate music with sentiment. *Proc. ISMIR 2019*, 384–390 | 3-2 VGMIDI；⚠️ 標註曲數各版本不同（200 首有情緒標註） |
+| Jabusch, Alpers, Kopiez, Vauth & Altenmüller (2009) | The influence of practice on the development of motor skills in pianists: A longitudinal study in a selected motor task. *Human Movement Science*, 28(1), 74–84. DOI 10.1016/j.humov.2008.08.001 | 5-3：19 位鋼琴家相隔 27 個月，練習量多者均勻度進步 |
+| Vygotsky (1978) | *Mind in Society: The Development of Higher Psychological Processes*. Harvard University Press.（最近發展區定義常引 p. 86） | 4-3 |
+| Deahl & Wristen (2017) | *Adaptive Strategies for Small-Handed Pianists*. Oxford University Press. | 4-2；未讀全文 |
+
+### 1.8 缺口補查：錯誤偵測與練習評估（4-1 相關研究）
+
+| 文獻 | 完整出處 | 內容 |
+|---|---|---|
+| Benetos, Klapuri & Dixon (2012) | Score-informed transcription for automatic piano tutoring. *Proc. EUSIPCO 2012*, 2153–2157 | 以參考樂譜評估學生錄音、找出錯誤（NMF 轉譜） |
+| Fukuda, Ikemiya, Itoyama & Yoshii (2015) | A score-informed piano tutoring system with mistake detection and score simplification. *Proc. SMC 2015*, 105–110 | 錯誤偵測＋樂譜簡化；未讀摘要 |
+| Ewert, Wang, Müller & Sandler (2016) | Score-informed identification of missing and extra notes in piano recordings. *Proc. ISMIR 2016*, 30–36 | 漏音／多音偵測 |
+| Wang, Ewert & Dixon (2017) | Identifying missing and extra notes in piano recordings using score-informed dictionary learning. *IEEE/ACM TASLP*, 25(10), 1877–1889 | 上篇的期刊版 |
+| Hori, Wilk & Sagayama (2019) | Piano practice evaluation and visualization by HMM for arbitrary jumps and mistakes. *Proc. CISS 2019*, 1–5 | 練習過程評估與視覺化；只查到書目 |
+
+→ 共同點：都是「逐音」層級找錯，沒有整合多面向並排出練習優先順序。
+
+### 1.9 缺口補查：視覺回饋（5-2）與手部動畫生成（6-2）
+
+| 文獻 | 完整出處 | 內容 |
+|---|---|---|
+| Sadakata, Hoppe, Brandmeyer, Timmers & Desain (2008) | Real-time visual feedback for learning to perform short rhythms with expressive variations in timing and loudness. *Journal of New Music Research*, 37(3), 207–220 | 即時視覺回饋有助學習節奏與力度的表情細節（節奏模仿作業，非鋼琴）；未讀全文 |
+| Hamond, Welch & Himonides (2019) | The pedagogical use of visual feedback for enhancing dynamics in higher education piano learning and performance. *OPUS*, 25(3), 581–601. DOI 10.20504/opus2019c2526 | 鋼琴課以 MIDI/DAW 視覺回饋改善力度；樣本小（2 堂課），開放取用 |
+| Hamond, Himonides & Welch (2020) | The nature of feedback in higher education studio-based piano learning and teaching with the use of digital technology. *Journal of Music, Technology & Education*, 13(1), 33–56. DOI 10.1386/jmte_00015_1 | 同一研究的延伸 |
+| Yamamoto et al. (2010) | Generating CG animation of natural hand motion in playing a piano. *Transactions of the Virtual Reality Society of Japan*, 15(3)（另有 IROS 2010 版本） | 反向運動學＋關鍵影格，由樂譜產生彈奏手部動畫；⚠️ 作者全名與頁碼未核對 |
+| Zhu, Ramakrishnan, Hamann & Neff (2013) | A system for automatic animation of piano performances. *Computer Animation and Virtual Worlds*, 24(5), 445–457. DOI 10.1002/cav.1477（2012 線上刊出） | 指法建成圖問題（手勢成本＋和弦間移動成本），動作捕捉資料平滑過渡 |
+| Wang, Xu, Shi, Schumann & Liu (2024) | FürElise: Capturing and physically synthesizing hand motions of piano performance. *SIGGRAPH Asia 2024*. arXiv:2410.05791 | 15 位頂尖鋼琴家、153 首、約 10 小時 3D 手部動作；擴散模型＋強化學習物理模擬 |
+| Jiao et al. (2025) | BACH: Bi-stage data-driven piano performance animation for controllable hand motion. *Computer Animation and Virtual Worlds*. DOI 10.1002/cav.70044 | 兩階段深度學習（關鍵影格預測＋插值），輸入為樂譜 |
+
+---
+
+## 2. 資料集事實（寫研究方法、可能遭遇之困難時用）
+
+| 資料集 | 事實 | 對計畫的影響 |
+|---|---|---|
+| **PIG**（Nakamura 2020） | 150 首、309 份標註；多為片段。69 首有多位標註者（4～6 位 30 首＝編號 1～30；2 位 39 首）。任兩位標註者逐音一致率平均約 73%，平均約 38% 的音有人選不同手指（本機計算）。可對照 CIPI 的 85 首中，Henle 初級 5%、中級 46%、高級 49% | 4-2 主要測試集用編號 1～30；指法偏離不直接算錯；混合曲庫的理由 |
+| **CIPI**（Ramoneda et al.） | 652 部作品、760 個 MusicXML，完整樂章，Henle 1～9 級；**沒有系統性指法**，只有 64 個檔有零星編者指法。Henle 1～3 級 109 首 | 混合曲庫：初級曲目來源，指法由模型產生 |
+| **PianoVAM**（Kim et al., ISMIR 2025, arXiv:2509.08800） | 10 位業餘演奏者、106 段、約 21 小時；影片＋音訊＋MIDI＋手部關鍵點＋指法。**沒有樂譜**（論文明說不適合與樂譜比較）。指法為**半自動標註**（手部模型產生＋人工修正約 20% 的音，抽樣精確度 >95%） | 3-1 職業 vs 業餘只比不需樂譜的指標；3-3 只看節奏不均、不看錯音；2-2 驗證要註明參考答案是半自動標註 |
+| **PercePiano**（Park et al., 2024） | MIDI 格式、1,202 個片段、19 個感知面向（含節奏、奏法、力度等）；論文稱評估時結合樂譜資料 | ✅ **有附樂譜**（MusicXML＋pyScoreParser 對齊，見 4.3）；曲目只有 Schubert、Beethoven 3 部作品；含「低／高能量」情緒面向，可兼作 3-2 驗證 |
+| **ASAP** | 222 份樂譜對齊 1,068 段演奏（MusicXML） | 3-1 驗證、4-1 職業演奏基準 |
+
+---
+
+## 3. 設備與外部數據（6-1、可能遭遇之困難、儀器配合）
+
+| 項目 | 查證結果 | 來源 |
+|---|---|---|
+| 透視延遲 | Vision Pro 約 11 ms（Apple 宣稱 12 ms）；Quest 3、Quest Pro、Vive XR Elite 約 35～40 ms | OptoFidelity 2024 量測（報導：Mixed News、9to5Mac）；⚠️ 回報的是最小值 |
+| Vision Pro 台灣 | 2024/12/17 正式上市，NT$119,900 起（256GB） | TechNews、INSIDE 等報導 |
+| Quest 3 台灣售價 | ⚠️ 未查（計畫書列經費前需補查） | — |
+| PianoVision | Quest 上的 MR 鋼琴教學 App；MIDI 可 USB 直連頭盔，或接電腦再無線傳到頭盔；也有虛擬鍵盤模式 | Meta Store、評測文章 → **證明「MIDI 接電腦轉傳」退路可行**；也是要比較的競品 |
+| Quest 自製 App 直接讀 USB MIDI | 技術上應可行（Android MIDI API），但沒有官方文件或確認成功的案例；常見問題是 USB-C 無法同時傳資料與充電 | Meta 開發者論壇 |
+| 頭戴裝置年齡 | Meta 自 2023 年起最低年齡 10 歲（10～12 歲需家長管理帳號）；開發者規範禁止 10 歲以下 | Road to VR、Meta 開發者文件 |
+| 琴鍵尺寸 | 白鍵約 23.5 mm、黑鍵約 13.7 mm（八度 164～165 mm）→ 半個黑鍵約 7 mm | Wikipedia "Musical keyboard" |
+
+---
+
+## 4. 第三輪：全文核對結果（2026-11-17）
+
+### 4.1 Parncutt et al. (1997)：已讀全文（作者 Graz 大學網頁 PDF）
+
+對計畫最重要的原文內容：
+- **原文直接支持「依手掌大小縮放」**：作者承認跨度表忽略手的大小差異，但說明可以調整表中數值來處理，
+  例如**手較小時把所有數值乘以約 0.9**；並說模型「基於物理距離的各部分都可調整，以適應不同手的大小與形狀」。
+  → 3-3、4-2 的縮放做法可以直接引用原作者的建議，不是我們自己發明的。
+- **跨度表（Table 1，右手，單位半音）**：例如 1-5 指 MaxPrac 15、MaxComf 13；1-2 指 MaxPrac 10、MaxComf 8；
+  MaxComf 一律比 MaxPrac 小 2 個半音。原文附註：每個半音平均約 13.7 mm（一個八度約 165 mm），
+  並建議未來版本改用公釐表示——**正好是 Jacobs (2001) 和本計畫做的事**。
+- **左手**：原文說明可把右手表鏡像（反轉手指順序或正負號）得到左手，假設兩手大小相同。
+- ⚠️ **要誠實面對的限制**：
+  1. 表中數值是作者依經驗「ad hoc」訂出來的，設定對象是「一般成年男性鋼琴家」。
+  2. 只處理**右手、單音旋律片段**，不處理和弦；手不旋轉。
+  3. 驗證：**28 位鋼琴家**為 7 首 Czerny 短曲寫指法，多數鋼琴家的指法落在模型預測最容易的指法中，
+     但模型也預測了很多鋼琴家沒用的指法。
+  → 寫「可能遭遇之困難」時要提：和弦與左手需延伸；縮放比例需以實測校準（3-3 的 15～20 人量測正好可用）。
+
+### 4.2 Hattie & Timperley (2007)：已讀全文
+
+- 三個回饋問題：**Where am I going?（目標，feed up）、How am I going?（進度，feed back）、Where to next?（下一步，feed forward）**，
+  每個問題作用在四個層次：任務、過程、自我調節、自我。
+- 回饋的平均效果量 **0.79**（Hattie 的後設分析綜整，約是一般教學影響的兩倍）；但 Kluger & DeNisi 的分析平均 0.38，
+  且 **32% 的效果是負的**——回饋設計不好反而有害。
+- **最有效**的回饋：提供線索、以**影音或電腦輔助**呈現、與目標相關；**最無效**：讚美、獎勵、懲罰。
+  → 支撐階段5：圖文回饋要給「具體可照做的下一步」（feed forward），而不是只給分數或稱讚；
+  也支撐「電腦輔助回饋」本身的價值。
+
+### 4.3 PercePiano (Park et al., 2024)：已讀全文（Europe PMC 開放取用，PMC11450231）
+
+- 正式書目：Park, J., Kim, J., Park, J. M., Choi, A., Li, W. S., Park, J., & Hwang, S. W. (2024).
+  Piano performance evaluation dataset with multilevel perceptual features. *Scientific Reports*, 14, 23002.
+- **✅ 有附樂譜**：MusicXML 取自 MuseScore，作者手動校對成 Henle 版；以 pyScoreParser 將 MIDI 與樂譜對齊。
+  → **3-1 驗證②可行**（我們的指標需要樂譜，PercePiano 有）。
+- 演奏來源：Yamaha e-Competition 與 MAESTRO；25 位鋼琴家；1,202 個片段（4／8／16 小節）；53 位標註者、12,652 筆標註。
+- ⚠️ **曲目很少**：只有 Schubert D.960（第2、3樂章）、D.935 No.3，以及 Beethoven WoO 80——驗證結果的推論範圍要寫清楚。
+- 19 個感知面向中與我們直接對應的：節奏（穩定／不穩定拍子）、奏法（短／長）、力度（範圍大小）、
+  **情緒（愉悅／悲傷、低能量／高能量）**。
+  → **新發現：「低能量／高能量」≈ arousal，可以同時當 3-2 情緒評分的驗證資料**，比 EMOPIA（流行鋼琴、評的是曲子本身）更貼近「演奏」。
+- 程式碼：github.com/JonghoKimSNU/PercePiano。
+
+### 4.4 van Vugt & Tillmann (2014)：已核對
+
+- 正式書目：*PLoS ONE*, 9(2), e87176（開放取用，PMC3911931）。
+- 作業：按鍵後聲音立即或延遲出現，受試者回報是否延遲；**音樂家門檻約 102 ± 65 ms、非音樂家約 180 ± 104 ms**，
+  鋼琴家與銅管樂手無差異。作者結論：大腦判斷「動作與結果同時」的整合時間窗相當寬。
+- ⚠️ 這是「按鍵→聲音」，MR 是「按鍵→畫面」，引用時要說明是參考範圍。
+
+### 4.5 其他
+
+| 項目 | 結果 |
+|---|---|
+| Yamamoto et al. (2010) | ✅ Yamamoto, K., Ueda, E., Suenaga, T., Takemura, K., Takamatsu, J., & Ogasawara, T. (2010). Generating CG animation of natural hand motion in playing a piano. *Transactions of the Virtual Reality Society of Japan*, 15(3), 495–502. DOI 10.18974/tvrsj.15.3_495。以成對比較實驗評估動畫自然度 |
+| Fukuda et al. (2015) | 書目確認（SMC 2015, Maynooth），**官方紀錄沒有摘要**；只能引用書目，不要描述細節 |
+| Hori et al. (2019) | 書目確認（CISS 2019, pp. 1–5），**找不到摘要或全文**；同上 |
+| Hamond et al. (2019) 全文 | ❌ UCL 典藏網站擋下載（403）；摘要與書目已確認。需要時從瀏覽器手動下載（開放取用） |
+| Juslin & Laukka (2003) 對照表 | ❌ 找不到可讀的公開全文；**仍需學校圖書館** |
+| Quest 3 台灣售價 | ⚠️ 只查到 2023 年上市時台灣定價以美元標示（128GB US$529.99、512GB US$689.99 含稅）；目前新台幣價格需直接看 Meta 台灣官網或通路 |
+
+## 5. 仍待確認
+
+- Quest 3 目前新台幣售價（列經費時查 Meta 台灣官網）。
+- Bishop et al. (2014) 影音不同步數字（目前只來自搜尋摘要，若要引用需讀原文）。
+
+**2026-11-17 決定不追的兩項（對計畫書非必要）**：
+- **Hamond et al. (2019) 全文**：已從期刊頁取得完整摘要——只有 **1 組師生、2 堂課的質性個案研究**，證據弱，
+  只當「個案研究顯示」的旁證；階段5 的主要依據是已讀全文的 Hattie & Timperley (2007)。
+  （另發現可補充：Riley, K. (2005). Understanding piano playing through MIDI: Students' perspectives on
+  performance analysis and learning. *American Music Teacher*, 54(6), 33–37。）
+- **Juslin & Laukka (2003) 原文對照表**（2026-11-17 改用 Eerola et al. 2013 取代，見第 6 節）：計畫書只需引用其結論（演奏與語音用同一套線索傳達情緒），摘要層級即可；
+  3-2 的效度改由公開資料實測（EMOPIA、VGMIDI、PercePiano 低／高能量）。原文表格只影響程式
+  `emotion_cue_profiles.py` 裡 3 列預設值（已知疑點：恐懼的奏法方向），屬於計畫通過後的程式校正，
+  需要時再透過學校圖書館取得（APA PsycNet 需學校權限；頁面聲明保留文字探勘／AI 訓練權利）。
+
+## 6. 3-2 線索方向改用 Eerola et al. (2013)（2026-11-17 定案，計畫書與碩論共用）
+
+### 6.1 為什麼改
+
+Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台大只能到館使用。Eerola, Friberg & Bresin (2013)
+是開放取用的實驗研究：以 J&L (2003) 為理論基礎，**系統性操控**調性、速度、力度、奏法、音色、音域，量測聽者對
+快樂／悲傷／平靜／恐怖的評分，比整理表更有實證力。
+
+### 6.2 論文結果（Table 1，標準化 β；*** p<.001）
+
+| 情緒 | 速度 | 力度 | 奏法 |
+|---|---|---|---|
+| 快樂 | 快（β=.25***，主要線索） | 不顯著 | 小效果（β=.14***；方向見下方 ⚠️） |
+| 悲傷 | 慢（β=−.32***，最強線索） | 弱（β=−.05**，可忽略） | 小效果（β=−.18***） |
+| 平靜（≈溫柔） | 慢（β=−.27***） | 弱（β=−.28***） | 可忽略（β=−.10**） |
+| 恐怖（憤怒＋恐懼合併） | 可忽略（β=.07**） | 強（β=.20***） | 不顯著 |
+
+⚠️ **奏法方向論文本身前後不一**：Method 說奏法值 1＝圓滑、0.25＝極斷奏；但內文又說快樂「以斷奏表達」。
+依內文與 Juslin 傳統，解讀為**快樂偏斷奏、悲傷偏圓滑**；碩論寫作時建議只說「奏法效果小」，不強調方向。
+
+### 6.3 跟程式 `emotion_cue_profiles.py` 的對照（只比論文有涵蓋的 3 個線索）
+
+| 情緒 | 速度 | 音量 | 奏法 | 結論 |
+|---|---|---|---|---|
+| 快樂 (+1, +1, 斷奏) | ✅ | ⚠️ 論文：不顯著 | ✅（依內文解讀） | 一致；音量方向沒有反證，只是效果小 |
+| 悲傷 (−1, −1, 圓滑) | ✅ | ✅（弱） | ✅ | 一致 |
+| 溫柔 (−1, −1, 圓滑) | ✅ | ✅（強） | ✅（可忽略） | 一致 |
+| 激昂 (+1, +1, 斷奏) | ✅（弱） | ✅ | 論文不顯著 | 一致 |
+| 不安 (0, −1, 斷奏) | ≈ | ❌ 論文「恐怖」是變大聲 | 論文不顯著 | **唯一不一致**：但論文把憤怒和恐懼合併，「變大聲」很可能來自憤怒；Juslin 傳統中恐懼是偏小聲。**維持程式現值**，在碩論列為限制 |
+
+→ **結論：程式數值不需修改。** 另外 4 個線索（音量變化、奏法變化、時間變化、起音）論文沒有涵蓋，
+仍沿用原預設值，以公開資料實測驗證（EMOPIA、VGMIDI、PercePiano「低／高能量」）。
+
+### 6.4 碩論與計畫書的引用寫法
+
+- **理論框架**：Juslin (2000) lens model；Juslin & Laukka (2003) 指出演奏與語音以相同聲學線索傳達情緒（摘要層級引用即可）。
+- **線索方向**：依 Eerola, Friberg & Bresin (2013) 的實驗結果；速度、力度、奏法三項有實證，其餘線索沿用文獻常見方向並以資料驗證。
+- **限制**：Eerola (2013) 將憤怒與恐懼合併為「恐怖」，無法分別兩者；本研究情緒評分以激昂程度（arousal）為主，此限制影響有限。
+- 可補充（只確認摘要）：Bresin & Friberg (2011, *Cortex*, DOI 10.1016/j.cortex.2011.05.009）20 位演奏者為 5 種情緒調整速度、音量、
+  奏法等 7 個變數，有分開憤怒與恐懼；若之後能取得全文，可用來補強「不安」一列。
