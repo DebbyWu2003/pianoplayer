@@ -47,6 +47,7 @@ PIG（Piano Fingering Dataset）上的自動指法研究程式碼與實驗報告
 | `audio_expression_phaseB3_report_2026-10-30.md` | Phase B3 一致性評分與建議：`emotion_scoring.py` 類別一致性(cosine similarity)、arousal曲線跟隨度(標示參考用)、建議生成，真實資料驗證五類情緒分數有鑑別力 |
 | `audio_expression_phaseB4_1_report_2026-10-30.md` | Phase B4-1 EMOPIA方向性檢查：1078首MIDI分高/低喚醒AUC=0.949，清楚正面結果，誠實標註只證明線索方向沒錯、不能證明能評演奏表情 |
 | `audio_expression_phaseB5_report_2026-10-30.md` | Phase B5 Part B 接進系統：`pipeline.py`/`learning_gate.py`/`app.py` 情緒下拉選單+結果頁+arousal曲線圖，真實資料測試抓到 matplotlib 中文字型缺字的真 bug 並修正，Part A+B 全部完成 |
+| `audio_expression_phaseA6_3_report_2026-11-27.md` | Phase A6-3 ＋ 計畫 3-2：PercePiano 1,073 段真人演奏 vs 專家評分，事先指定 10 組中 9 組方向正確且顯著；段落內分析：節奏 ρ≈0.36～0.54、力度/踏板/arousal ρ≈0.2～0.3，奏法段落內無訊號（負面結果） |
 | `audio_expression_session_summary_2026-10-30.md` | **2026-10-30 整天執行總結**：Part A/B 全部 Phase 的總覽索引、過程中抓到的 5 個真問題、還沒做的部分（待使用者自錄），給快速掌握全貌用 |
 
 ## 程式碼分組（本層 `*.py`）

@@ -57,3 +57,8 @@ tzdata==2026.2
 urllib3==2.7.0
 verovio==6.3.0
 wrapt==2.2.1
+
+# --- 2026-11-27 補記：程式有用到、但上面 8/28 的 freeze 沒列到的套件 ---
+# 在 Mac（Python 3.12）建 .venv 時另外安裝，版本為當時裝到的版本：
+#   pip install opencv-python==5.1.0 gradio==6.32.0 imageio-ffmpeg librosa==1.0.1 mediapipe==1.2.3
+# 用途：cv2（鍵盤偵測/影片）、mediapipe（手部偵測）、librosa＋imageio-ffmpeg（影片音軌對齊）、gradio（app.py、learning_app.py）
