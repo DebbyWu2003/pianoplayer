@@ -114,6 +114,14 @@ PAIRINGS = [
     ("perf_arousal", "Emotion_&_Mood_Low_Energy_High_Energy", +1, "B 情緒（計畫 3-2）"),
 ]
 
+# 事後加入（看過 PAIRINGS 結果之後，2026-11-30）：奏法改用「聲音實際結束」（含踏板延音）
+# 算 gate，對應計畫書「奏法以相鄰兩音的重疊或空隙及踏板長度計算」。理由見
+# `sound_metrics.compute_gate_ratios(sounding=True)`。跟 PAIRINGS 分開報告，論文要寫明是事後分析。
+EXPLORATORY_PAIRINGS = [
+    ("legato_fraction_sounding", "Articulation_Short_Long", +1, "A 奏法（含踏板，事後）"),
+    ("mean_gate_sounding", "Articulation_Short_Long", +1, "A 奏法（含踏板，事後）"),
+]
+
 N_BOOTSTRAP = 2000
 MIN_PERFS_PER_SEGMENT = 3  # 段落內相關：一個段落少於這麼多筆演奏就不納入
 RNG_SEED = 0
@@ -229,6 +237,8 @@ def score_performance(perf_path: str, score_path: str) -> dict:
         "dynamics_score": dyn["score_0_100"],
         "legato_fraction": art["raw"].get("legato_fraction"),
         "mean_gate": art["raw"].get("mean_gate"),
+        "legato_fraction_sounding": art["raw"].get("legato_fraction_sounding"),
+        "mean_gate_sounding": art["raw"].get("mean_gate_sounding"),
         "pedal_coverage": art["raw"].get("pedal_coverage"),
         "n_dissonance_flags": art["raw"].get("n_dissonance_flags"),
         "articulation_score": art["score_0_100"],
@@ -306,12 +316,15 @@ def spearman_with_cluster_ci(
 def run_validation(metrics: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
     human = labels[~labels["is_score_rendition"]].drop(columns=["piece", "player", "segment"])
     merged = metrics.merge(human, on="name", how="inner")
-    metric_cols = sorted({m for m, _, _, _ in PAIRINGS})
-    label_cols = sorted({l for _, l, _, _ in PAIRINGS})
+    all_pairings = [(*p, True) for p in PAIRINGS] + [
+        (*p, False) for p in EXPLORATORY_PAIRINGS if p[0] in merged.columns
+    ]
+    metric_cols = sorted({p[0] for p in all_pairings})
+    label_cols = sorted({p[1] for p in all_pairings})
     within = _within_segment_ranks(merged, metric_cols + label_cols)
 
     rows = []
-    for metric, label, expected, part in PAIRINGS:
+    for metric, label, expected, part, prespecified in all_pairings:
         for level, data in (("pooled", merged), ("within_segment", within)):
             r = spearman_with_cluster_ci(data, metric, label)
             agrees = None
@@ -320,7 +333,8 @@ def run_validation(metrics: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
             sig = r["ci_low"] is not None and not np.isnan(r["ci_low"]) and (
                 (expected > 0 and r["ci_low"] > 0) or (expected < 0 and r["ci_high"] < 0)
             )
-            rows.append({"part": part, "metric": metric, "label": label, "expected_sign": expected,
+            rows.append({"part": part, "prespecified": prespecified,
+                         "metric": metric, "label": label, "expected_sign": expected,
                          "level": level, **r, "direction_ok": agrees, "ci_excludes_0_in_expected_dir": sig})
     return pd.DataFrame(rows)
 

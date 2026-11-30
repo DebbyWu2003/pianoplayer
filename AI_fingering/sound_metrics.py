@@ -59,6 +59,8 @@ from expression_analysis import _dissonance_score
 MIN_PAIRS_FOR_TIMING = 5  # 配對數少於這個，節奏/力度/奏法都不計分（跟 learning_gate 的
 # MIN_SAMPLES_TO_JUDGE 同一個精神：樣本太少時這個分數本身就不可靠）
 MIN_PAIRS_FOR_GATE_CORR = 8  # legato gate ratio 相關性至少要這麼多筆轉移才計分
+CHORD_ONSET_TOL_SEC = 0.03  # 同一手起音相差小於這個當成同一個和弦（奏法只算和弦之間的轉移），
+# 30 ms 是常見的和弦內起音不齊範圍（旋律音領先約 20–30 ms），沒有另外校準。
 MIN_RUN_FOR_EVENNESS = 4  # 時值相同的連續音群至少要有幾個音，才拿來算「顆粒均不均勻」
 
 LOCAL_SLOPE_WINDOW = 8  # 節奏：滑動視窗（pair 數）擬合局部速度
@@ -417,30 +419,72 @@ def dynamics(
 # A3-4 奏法與踏板
 # ========================================
 
-def compute_gate_ratios(pairs: pd.DataFrame) -> pd.DataFrame:
-    """同一手相鄰音的 legato gate ratio：`(前音 key_offset − 後音 onset) / IOI`。
-    回傳每一列是一個轉移，欄位 `hand`/`onset`（後音的 perf_onset，方便依時間篩選）/
+def _sounding_offset(note: pd.Series) -> float | None:
+    """聲音實際結束的時間：`perf_onset + perf_duration`（`perf_duration` 來自 `frame_offset`，
+    踏板踩著時放鍵會延到踏板放開）。沒有 `perf_duration` 就退回 `key_offset`。"""
+    if pd.notna(note.get("perf_duration")):
+        return float(note["perf_onset"] + note["perf_duration"])
+    return note.get("key_offset")
+
+
+def _group_chords(g: pd.DataFrame, *, sounding: bool) -> list[dict]:
+    """把同一手起音相差不到 `CHORD_ONSET_TOL_SEC` 的音合成一組（和弦）。
+    以組內第一個音為基準（不是一個接一個串下去），避免慢速琶音被串成一整組。
+    每組：`onset`＝最早起音、`end`＝組內音符結束時間的中位數、
+    `ref_time`/`ref_duration`＝參考端的中位數（沒有就是 None）。"""
+    groups: list[list[pd.Series]] = []
+    for _, note in g.iterrows():
+        if groups and note["perf_onset"] - groups[-1][0]["perf_onset"] < CHORD_ONSET_TOL_SEC:
+            groups[-1].append(note)
+        else:
+            groups.append([note])
+
+    def _median(values) -> float | None:
+        vals = [float(v) for v in values if v is not None and pd.notna(v)]
+        return float(np.median(vals)) if vals else None
+
+    return [{
+        "onset": float(notes[0]["perf_onset"]),
+        "end": _median(_sounding_offset(n) if sounding else n.get("key_offset") for n in notes),
+        "ref_time": _median(n.get("ref_time") for n in notes),
+        "ref_duration": _median(n.get("ref_duration") for n in notes),
+    } for notes in groups]
+
+
+def compute_gate_ratios(pairs: pd.DataFrame, *, sounding: bool = False) -> pd.DataFrame:
+    """同一手相鄰兩個起音之間的 legato gate ratio：`(前一組結束 − 後一組起音) / IOI`。
+    回傳每一列是一個轉移，欄位 `hand`/`onset`（後一組的起音，方便依時間篩選）/
     `gate`/`ref_gate`（參考端算出來的對應比例，沒有參考時是 `None`）。
     `articulation()`（A3-4）跟 `expression_cues.extract_cues()`（B1）共用這支函式，
     不要各自算一次。
+
+    和弦（2026-11-30 修正）：原本逐音計算，和弦裡幾乎同時按下的音（相差幾毫秒）也被當成
+    「相鄰兩音」，IOI 接近 0 讓 gate 爆到上千，而且和弦內的轉移一律算成圓滑。現在先用
+    `_group_chords()` 把同時按下的音合成一組，只算組與組之間的轉移；前一組的結束時間取
+    組內中位數。見 `docs/audio_expression_articulation_followup_2026-11-30.md`。
+
+    `sounding=True`：前一組的結束時間改用「聲音實際結束」（含踏板延音，見 `_sounding_offset`），
+    對應國科會計畫書「奏法以相鄰兩音的重疊或空隙及踏板長度計算」。2026-11-30 加入：
+    PercePiano 驗證（A6-3）發現只看手指放鍵的 gate 在同一段樂曲內幾乎沒有訊號（ρ≈0.07），
+    懷疑是曲目幾乎全程踩踏板、聽到的長短由踏板決定。預設 `False` 維持原行為。
     """
     gate_rows = []
     for hand, group in pairs.groupby("hand"):
         g = group.sort_values("perf_onset").reset_index(drop=True)
-        for i in range(1, len(g)):
-            prev, curr = g.iloc[i - 1], g.iloc[i]
-            ioi = curr["perf_onset"] - prev["perf_onset"]
-            if ioi <= 0 or pd.isna(prev.get("key_offset")):
+        chords = _group_chords(g, sounding=sounding)
+        for prev, curr in zip(chords, chords[1:]):
+            ioi = curr["onset"] - prev["onset"]
+            if ioi <= 0 or prev["end"] is None:
                 continue
-            gate = (prev["key_offset"] - curr["perf_onset"]) / ioi
+            gate = (prev["end"] - curr["onset"]) / ioi
             ref_gate = None
             # 沒有參考（`build_self_alignment()` 的退路，`ref_time` 全部是 None）時，
-            # 這裡沒有東西可以比，`ref_gate` 保持 None，不要讓 None-None 的減法炸掉。
-            if pd.notna(prev.get("ref_time")) and pd.notna(curr.get("ref_time")):
+            # 這裡沒有東西可以比，`ref_gate` 保持 None。
+            if prev["ref_time"] is not None and curr["ref_time"] is not None and prev["ref_duration"] is not None:
                 ref_ioi = curr["ref_time"] - prev["ref_time"]
-                if ref_ioi > 0 and pd.notna(prev.get("ref_duration")):
+                if ref_ioi > 0:
                     ref_gate = (prev["ref_duration"] - ref_ioi) / ref_ioi
-            gate_rows.append({"hand": hand, "onset": float(curr["perf_onset"]), "gate": gate, "ref_gate": ref_gate})
+            gate_rows.append({"hand": hand, "onset": curr["onset"], "gate": gate, "ref_gate": ref_gate})
     return pd.DataFrame(gate_rows)
 
 
@@ -459,6 +503,13 @@ def articulation(alignment: dict, pedal: list[tuple[float, float]] | None = None
         if len(valid_ref) >= MIN_PAIRS_FOR_GATE_CORR and valid_ref["ref_gate"].nunique() > 1:
             rho, _ = stats.spearmanr(valid_ref["gate"], valid_ref["ref_gate"])
             gate_corr = float(rho) if not np.isnan(rho) else None
+
+    # 含踏板版（實驗性，只放 raw，不影響 score_0_100）：見 `compute_gate_ratios(sounding=True)`。
+    mean_gate_sounding = legato_fraction_sounding = None
+    sounding_df = compute_gate_ratios(pairs, sounding=True)
+    if len(sounding_df):
+        mean_gate_sounding = float(sounding_df["gate"].mean())
+        legato_fraction_sounding = float((sounding_df["gate"] > 0).mean())
 
     pedal_coverage = None
     dissonance_flags: list[tuple[float, float, float]] = []
@@ -492,6 +543,7 @@ def articulation(alignment: dict, pedal: list[tuple[float, float]] | None = None
     return {
         "raw": {
             "mean_gate": mean_gate, "legato_fraction": legato_fraction, "gate_corr": gate_corr,
+            "mean_gate_sounding": mean_gate_sounding, "legato_fraction_sounding": legato_fraction_sounding,
             "pedal_coverage": pedal_coverage, "n_dissonance_flags": len(dissonance_flags),
         },
         "score_0_100": score,

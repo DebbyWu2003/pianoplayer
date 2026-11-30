@@ -191,3 +191,63 @@ def test_dynamics_and_articulation_do_not_crash_without_reference():
     assert dyn["score_0_100"] is not None  # 平均度/力度幅度不需要參考，應該還是能評分
     assert art["raw"]["gate_corr"] is None  # 沒有參考可以比，相關性沒有意義
     assert art["raw"]["mean_gate"] is not None  # 但描述性的 gate 統計應該還是有算出來
+
+
+def test_sounding_gate_uses_pedal_extended_duration():
+    """含踏板版 gate：手指斷奏放鍵、但踏板延長聲音時，sounding gate 要變成重疊（> 0），
+    手指版維持空隙（< 0）。沒有 `perf_duration` 的音退回 `key_offset`。"""
+    from sound_metrics import compute_gate_ratios
+
+    pairs = pd.DataFrame({
+        "hand": ["Right"] * 3,
+        "perf_onset": [0.0, 1.0, 2.0],
+        "key_offset": [0.5, 1.5, 2.5],          # 手指都只按一半（斷奏）
+        "perf_duration": [1.2, None, 0.5],      # 第一個音被踏板延到 1.2 秒；第二個沒有資料
+        "ref_time": [None] * 3, "ref_duration": [None] * 3,
+    })
+    finger = compute_gate_ratios(pairs)["gate"].tolist()
+    sounding = compute_gate_ratios(pairs, sounding=True)["gate"].tolist()
+    assert finger == pytest.approx([-0.5, -0.5])
+    assert sounding == pytest.approx([0.2, -0.5])
+
+
+def test_articulation_reports_sounding_without_changing_score():
+    reference = _build_reference()
+    detail = _perfect_detail_df(reference)
+    art = articulation(align_performance_to_reference(detail, reference), pedal=[])
+    # 沒有踏板時兩個版本一樣，分數仍只看手指版
+    assert art["raw"]["mean_gate_sounding"] == pytest.approx(art["raw"]["mean_gate"])
+    assert art["raw"]["legato_fraction_sounding"] == pytest.approx(art["raw"]["legato_fraction"])
+    assert art["score_0_100"] > 80
+
+
+def test_gate_ratios_treat_near_simultaneous_notes_as_one_chord():
+    """和弦（起音相差幾毫秒）不能被當成相鄰兩音：舊寫法 IOI≈0.005 會讓 gate 爆到上百。
+    兩個三音和弦（第二個音晚 5、10 ms）→ 只有一個轉移，前一組結束取中位數。"""
+    from sound_metrics import compute_gate_ratios
+
+    pairs = pd.DataFrame({
+        "hand": ["Right"] * 6,
+        "perf_onset": [0.0, 0.005, 0.010, 1.0, 1.005, 1.010],
+        "key_offset": [0.4, 0.5, 0.9, 1.5, 1.5, 1.5],   # 第一組中位數 0.5
+        "perf_duration": [None] * 6,
+        "ref_time": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        "ref_duration": [0.5, 0.5, 0.5, 1.0, 1.0, 1.0],
+    })
+    gates = compute_gate_ratios(pairs)
+    assert len(gates) == 1
+    assert gates["gate"].iloc[0] == pytest.approx((0.5 - 1.0) / 1.0)
+    assert gates["ref_gate"].iloc[0] == pytest.approx(-0.5)
+    assert gates["onset"].iloc[0] == pytest.approx(1.0)
+
+
+def test_slow_arpeggio_is_not_chained_into_one_chord():
+    """每個音間隔 20 ms 的琶音：以組內第一個音為基準，不會一路串成同一組。"""
+    from sound_metrics import compute_gate_ratios
+
+    onsets = [0.0, 0.02, 0.04, 0.06]
+    pairs = pd.DataFrame({
+        "hand": ["Right"] * 4, "perf_onset": onsets, "key_offset": [t + 0.5 for t in onsets],
+        "perf_duration": [None] * 4, "ref_time": [None] * 4, "ref_duration": [None] * 4,
+    })
+    assert len(compute_gate_ratios(pairs)) == 1  # 兩組：{0, 0.02}、{0.04, 0.06}
