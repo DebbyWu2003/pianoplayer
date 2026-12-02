@@ -276,3 +276,22 @@ def test_half_pedal_curve_extends_sounding_and_reports_depth():
     no_curve = articulation({"pairs": pairs}, pedal=[])
     assert no_curve["raw"]["pedal_depth_mean"] is None
     assert no_curve["raw"]["legato_fraction_sounding"] == pytest.approx(0.0)
+
+
+def test_pedal_curve_baseline_is_removed():
+    """A6-4：PianoVAM 踏板沒踩時數值約 43～60。扣掉基準後，沒踩的時段不能被當成半踏板。
+    基準為 0（PercePiano／ASAP）或整段都是 127 時不換算。"""
+    from sound_metrics import normalize_pedal_curve
+
+    assert normalize_pedal_curve([(0.0, 0), (1.0, 100)]) == [(0.0, 0), (1.0, 100)]
+    assert normalize_pedal_curve([(0.0, 127), (1.0, 127)]) == [(0.0, 127), (1.0, 127)]
+    assert normalize_pedal_curve([(0.0, 60), (1.0, 127), (2.0, 60)]) == [(0.0, 0), (1.0, 127), (2.0, 0)]
+
+    pairs = pd.DataFrame({
+        "hand": ["Right"] * 3, "perf_onset": [0.0, 1.0, 2.0], "key_offset": [0.5, 1.5, 2.5],
+        "perf_duration": [0.5, 0.5, 0.5], "pitch": [60, 62, 64], "velocity": [60, 60, 60],
+        "ref_time": [None] * 3, "ref_duration": [None] * 3,
+    })
+    resting = [(0.0, 60), (2.6, 60)]  # 整段只有沒踩時的基準值 60
+    art = articulation({"pairs": pairs}, pedal=[], pedal_curve=resting)
+    assert art["raw"]["legato_fraction_sounding"] == pytest.approx(0.0)

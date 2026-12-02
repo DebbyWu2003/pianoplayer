@@ -492,6 +492,22 @@ def compute_gate_ratios(pairs: pd.DataFrame, *, sounding: bool = False) -> pd.Da
     return pd.DataFrame(gate_rows)
 
 
+def normalize_pedal_curve(curve: list[tuple[float, int]]) -> list[tuple[float, int]]:
+    """扣掉「沒踩時的基準值」再換回 0～127：`(值 − 基準) ÷ (127 − 基準) × 127`。
+
+    2026-12-02 A6-4 發現：PianoVAM 的踏板感應器沒踩時數值不是 0（多在 43～60，57% 的錄音
+    最小值 ≥ 32），半踏板門檻 32 會把整段當成踩著。基準值取整段最小值；PercePiano／ASAP
+    的最小值都是 0，換算後不變。整段最小值就是 127（一直踩到底）時無法估計，不換算。
+    見 `docs/audio_expression_phaseA6_4_report_2026-12-02.md` 第 4 節。
+    """
+    if not curve:
+        return curve
+    base = min(v for _, v in curve)
+    if base <= 0 or base >= 127:
+        return curve
+    return [(t, int(round(max(0, v - base) * 127 / (127 - base)))) for t, v in curve]
+
+
 def _pedal_intervals_from_curve(
     curve: list[tuple[float, int]], threshold: int, end_time: float,
 ) -> list[tuple[float, float]]:
@@ -545,7 +561,8 @@ def articulation(
     pedal_curve: list[tuple[float, int]] | None = None,
 ) -> dict:
     """奏法與踏板描述。`pedal`：二值化踏板區間（`read_midi_pedal()`）；`pedal_curve`：
-    CC64 原始連續值（`read_midi_pedal_curve()`），有給時（2026-12-02 起 `pipeline.py` 會給）：
+    CC64 原始連續值（`read_midi_pedal_curve()`），有給時（2026-12-02 起 `pipeline.py` 會給）
+    先用 `normalize_pedal_curve()` 扣掉沒踩時的基準值，再：
 
     - 含踏板的奏法（`*_sounding`）改用半踏板門檻 `HALF_PEDAL_SOUNDING_THRESHOLD` 重算聲音結束
       時間，不再依賴 `perf_duration`。
@@ -575,6 +592,7 @@ def articulation(
     mean_gate_sounding = legato_fraction_sounding = pedal_depth_mean = None
     sounding_pairs = pairs
     if pedal_curve is not None and len(pairs):
+        pedal_curve = normalize_pedal_curve(pedal_curve)
         perf_end = float(np.nanmax(pd.to_numeric(pairs["key_offset"], errors="coerce").fillna(pairs["perf_onset"])))
         half_pedal = _pedal_intervals_from_curve(pedal_curve, HALF_PEDAL_SOUNDING_THRESHOLD, perf_end)
         sounding_pairs = _with_sounding_duration(pairs, half_pedal)
