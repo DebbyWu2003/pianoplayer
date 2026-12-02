@@ -520,7 +520,9 @@ def plot_arousal_curve(emotion: dict | None) -> np.ndarray | None:
     if cues is None or len(cues) == 0 or not target_arousal:
         return None
 
-    perf = cues["perf_arousal"].tolist()
+    # 2026-12-02：演奏端改用 perf_energy（平均力度＋速度，見 expression_cues 檔頭），
+    # 跟 pipeline 的 arousal 曲線跟隨度計分用同一欄。
+    perf = cues["perf_energy"].tolist()
     n = min(len(perf), len(target_arousal))
     if n < 2:
         return None

@@ -67,6 +67,30 @@ def read_midi_pedal(midi_path: str) -> list[tuple[float, float]]:
     return intervals
 
 
+def read_midi_pedal_curve(midi_path: str) -> list[tuple[float, int]]:
+    """讀 sustain pedal（CC64）的原始連續值，回傳 `[(秒, 0~127), ...]`（依時間排序）。
+
+    2026-12-02 加入：`read_midi_pedal()` 把 CC64 二值化，丟掉了半踏板深度。PercePiano 驗證
+    發現深度很重要（`docs/pedal_metric_improvement_2026-12-02.md`、
+    `docs/expression_metric_improvement_2026-12-02.md`），`sound_metrics.articulation()`
+    用這條曲線算踏板深度與半踏板的聲音延續。時間換算方式跟 `read_midi_pedal()` 相同。
+    沒有 CC64 事件時回傳空列表。
+    """
+    mid = mido.MidiFile(midi_path)
+    ticks_per_beat = mid.ticks_per_beat
+    tempo = 500000
+    events: list[tuple[float, int]] = []
+    for track in mid.tracks:
+        abs_sec = 0.0
+        for msg in track:
+            abs_sec += mido.tick2second(msg.time, ticks_per_beat, tempo)
+            if msg.type == "set_tempo":
+                tempo = msg.tempo
+            elif msg.type == "control_change" and msg.control == PEDAL_CC:
+                events.append((abs_sec, int(msg.value)))
+    return sorted(events)
+
+
 def _extend_frame_offset(key_offset: float, pedal_intervals: list[tuple[float, float]]) -> float:
     for start, end in pedal_intervals:
         if start <= key_offset <= end:

@@ -34,7 +34,7 @@ from emotion_scoring import arousal_following_score, category_consistency_score,
 from expression_cues import extract_cues
 from hand_span_estimator import estimate_hf, keyboard_px_per_cm
 from key_grid_refine import refine_calibration_for_frame
-from midi_note_reader import read_midi_as_notes, read_midi_pedal
+from midi_note_reader import read_midi_as_notes, read_midi_pedal, read_midi_pedal_curve
 from performance_alignment import align_performance_to_reference, build_self_alignment
 from pianovam_adapter import build_hand_piece, load_models, predict_piece
 from pianovam_comparison_report import _event_from_row, pp_reach_cm
@@ -139,6 +139,7 @@ def analyze(
     print("[1/9] 讀取 MIDI 音符 ...")
     notes = read_midi_as_notes(midi_path)
     pedal = read_midi_pedal(midi_path)
+    pedal_curve = read_midi_pedal_curve(midi_path)  # 半踏板深度，給 articulation() 用
     print(f"      共 {len(notes)} 個音符、{len(pedal)} 段踏板區間")
 
     print("[2/9] 對齊影片音軌跟 MIDI 的時間軸 ...")
@@ -154,6 +155,7 @@ def analyze(
             for col in ("onset", "key_offset", "frame_offset"):
                 notes[col] = notes[col] + offset
             pedal = [(start + offset, end + offset) for start, end in pedal]
+            pedal_curve = [(t + offset, v) for t, v in pedal_curve]
 
     print("[3/9] 自動修正鍵盤幾何（用偵測到的真實黑鍵位置校正理論模型）...")
     corners_px = corners_from_meta(calibration)
@@ -310,7 +312,7 @@ def analyze(
             acc = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
             tim = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
         dyn = dynamics(alignment, reference or {}, target_emotion=target_emotion)
-        art = articulation(alignment, pedal)
+        art = articulation(alignment, pedal, pedal_curve=pedal_curve)
         sound_overall = sound_summary(acc, tim, dyn, art)
         sound = {
             "note_accuracy": acc, "timing": tim, "dynamics": dyn, "articulation": art,
@@ -332,7 +334,7 @@ def analyze(
         target_arousal = None
         if reference is not None:
             target_arousal = target_arousal_from_reference(reference)
-            arousal_following = arousal_following_score(cues["perf_arousal"], target_arousal)
+            arousal_following = arousal_following_score(cues["perf_energy"], target_arousal)
         else:
             arousal_following = {
                 "raw": {}, "score_0_100": None, "n": 0,

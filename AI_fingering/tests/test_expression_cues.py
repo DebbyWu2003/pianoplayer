@@ -150,3 +150,22 @@ def test_too_few_segments_skips_normalization_gracefully():
     cues = extract_cues(alignment, pedal=[], segment="phrase")
     assert len(cues) == 1  # 兩個音都在同一個小節
     assert cues.loc[0, "level"] is None
+
+
+def test_perf_energy_combines_level_and_speed():
+    from expression_cues import _energy_from_level_and_speed
+
+    level = pd.Series([50.0, 80.0, 60.0])
+    speed = pd.Series([1.0, 2.0, None])
+    energy = _energy_from_level_and_speed(level, speed)
+    assert energy.idxmax() == 1  # 最大聲又最快的片段能量最高
+    assert energy.between(-1, 1).all()
+    assert _energy_from_level_and_speed(pd.Series([50.0]), pd.Series([1.0])).isna().all()
+
+
+def test_perf_energy_higher_for_fast_loud_measure():
+    reference, detail = _build_reference_and_detail()
+    cues = extract_cues(align_performance_to_reference(detail, reference), pedal=[], segment="phrase")
+    loud_fast_idx = 1
+    other = cues.loc[cues.index != loud_fast_idx, "perf_energy"]
+    assert (cues.loc[loud_fast_idx, "perf_energy"] > other).all()

@@ -251,3 +251,28 @@ def test_slow_arpeggio_is_not_chained_into_one_chord():
         "perf_duration": [None] * 4, "ref_time": [None] * 4, "ref_duration": [None] * 4,
     })
     assert len(compute_gate_ratios(pairs)) == 1  # 兩組：{0, 0.02}、{0.04, 0.06}
+
+
+def test_half_pedal_curve_extends_sounding_and_reports_depth():
+    """2026-12-02：給 `pedal_curve` 時，CC64 只踩一半（≥32）也算聲音延續；
+    踏板平均深度依時間加權。手指版 gate 與分數不受影響。"""
+    from sound_metrics import _pedal_depth_mean
+
+    pairs = pd.DataFrame({
+        "hand": ["Right"] * 3,
+        "perf_onset": [0.0, 1.0, 2.0],
+        "key_offset": [0.5, 1.5, 2.5],      # 手指都斷奏
+        "perf_duration": [0.5, 0.5, 0.5],
+        "pitch": [60, 62, 64], "velocity": [60, 60, 60],
+        "ref_time": [None] * 3, "ref_duration": [None] * 3,
+    })
+    curve = [(0.2, 40), (1.2, 0)]  # 0.2～1.2 秒半踏板：第一個音延到 1.2 秒
+    art = articulation({"pairs": pairs}, pedal=[], pedal_curve=curve)
+    assert art["raw"]["legato_fraction_sounding"] == pytest.approx(0.5)
+    assert art["raw"]["legato_fraction"] == pytest.approx(0.0)
+    assert art["raw"]["pedal_depth_mean"] == pytest.approx(40 / 127 * 1.0 / 2.5)
+    assert _pedal_depth_mean([], 0.0, 1.0) == 0.0  # 整段沒踩記 0，不是空值
+
+    no_curve = articulation({"pairs": pairs}, pedal=[])
+    assert no_curve["raw"]["pedal_depth_mean"] is None
+    assert no_curve["raw"]["legato_fraction_sounding"] == pytest.approx(0.0)

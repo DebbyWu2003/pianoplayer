@@ -98,6 +98,10 @@ DISSONANCE_RISK_THRESHOLD = 0.55  # 踏板區間內同時發聲的音，不協�
 
 PROBLEM_CLUSTER_WINDOW_S = 3.0  # 漏音/錯音的時間點，用幾秒的視窗聚成一群再報告
 
+HALF_PEDAL_SOUNDING_THRESHOLD = 32  # 奏法（含踏板）：CC64 ≥ 這個值就算踏板讓聲音延續（半踏板也算）。
+# 2026-12-02 PercePiano 驗證：門檻 64 → 32，奏法跟專家「短→長」的同一段樂曲內 ρ（test 半）
+# 0.31 → 0.50。見 `docs/expression_metric_improvement_2026-12-02.md`。
+
 HAND_NAME_TO_REF_KEY = {"Right": "right", "Left": "left"}
 
 
@@ -488,7 +492,70 @@ def compute_gate_ratios(pairs: pd.DataFrame, *, sounding: bool = False) -> pd.Da
     return pd.DataFrame(gate_rows)
 
 
-def articulation(alignment: dict, pedal: list[tuple[float, float]] | None = None) -> dict:
+def _pedal_intervals_from_curve(
+    curve: list[tuple[float, int]], threshold: int, end_time: float,
+) -> list[tuple[float, float]]:
+    """CC64 曲線 → 值 ≥ `threshold` 的區間。結束時還踩著就收在 `end_time`。"""
+    intervals, down_at = [], None
+    for t, v in curve:
+        if v >= threshold and down_at is None:
+            down_at = t
+        elif v < threshold and down_at is not None:
+            intervals.append((down_at, t))
+            down_at = None
+    if down_at is not None:
+        intervals.append((down_at, max(end_time, down_at)))
+    return intervals
+
+
+def _with_sounding_duration(pairs: pd.DataFrame, intervals: list[tuple[float, float]]) -> pd.DataFrame:
+    """依踏板區間重算 `perf_duration`：放鍵時踏板踩著，聲音延到踏板放開。"""
+    out = pairs.copy()
+    ends = []
+    for key_off in out["key_offset"]:
+        end = key_off
+        if pd.notna(key_off):
+            for s, e in intervals:
+                if s <= key_off <= e:
+                    end = max(e, key_off)
+                    break
+        ends.append(end)
+    out["perf_duration"] = pd.to_numeric(pd.Series(ends, index=out.index), errors="coerce") - out["perf_onset"]
+    return out
+
+
+def _pedal_depth_mean(curve: list[tuple[float, int]], start: float, end: float) -> float | None:
+    """`[start, end]` 期間 CC64 值的時間加權平均（0～1）。沒有踏板事件 → 0（整段沒踩）。"""
+    if end <= start:
+        return None
+    if not curve:
+        return 0.0
+    times = np.array([t for t, _ in curve])
+    values = np.array([v for _, v in curve], dtype=float)
+    edges = np.concatenate([[start], times[(times > start) & (times < end)], [end]])
+    total = 0.0
+    for a, b in zip(edges[:-1], edges[1:]):
+        i = np.searchsorted(times, a, side="right") - 1
+        total += (values[i] if i >= 0 else 0.0) * (b - a)
+    return float(total / (end - start) / 127.0)
+
+
+def articulation(
+    alignment: dict, pedal: list[tuple[float, float]] | None = None, *,
+    pedal_curve: list[tuple[float, int]] | None = None,
+) -> dict:
+    """奏法與踏板描述。`pedal`：二值化踏板區間（`read_midi_pedal()`）；`pedal_curve`：
+    CC64 原始連續值（`read_midi_pedal_curve()`），有給時（2026-12-02 起 `pipeline.py` 會給）：
+
+    - 含踏板的奏法（`*_sounding`）改用半踏板門檻 `HALF_PEDAL_SOUNDING_THRESHOLD` 重算聲音結束
+      時間，不再依賴 `perf_duration`。
+    - 另算 `pedal_depth_mean`（踏板平均深度 0～1，整段沒踩 = 0），取代 `pedal_coverage`
+      當作踏板回饋。
+
+    兩者的 PercePiano 驗證見 `docs/pedal_metric_improvement_2026-12-02.md`、
+    `docs/expression_metric_improvement_2026-12-02.md`。沒給 `pedal_curve` 時維持原行為。
+    `score_0_100`（跟參考 gate 的相關性）兩種情況都只看手指版，不受影響。
+    """
     pairs = alignment["pairs"]
     pedal = pedal or []
 
@@ -505,8 +572,14 @@ def articulation(alignment: dict, pedal: list[tuple[float, float]] | None = None
             gate_corr = float(rho) if not np.isnan(rho) else None
 
     # 含踏板版（實驗性，只放 raw，不影響 score_0_100）：見 `compute_gate_ratios(sounding=True)`。
-    mean_gate_sounding = legato_fraction_sounding = None
-    sounding_df = compute_gate_ratios(pairs, sounding=True)
+    mean_gate_sounding = legato_fraction_sounding = pedal_depth_mean = None
+    sounding_pairs = pairs
+    if pedal_curve is not None and len(pairs):
+        perf_end = float(np.nanmax(pd.to_numeric(pairs["key_offset"], errors="coerce").fillna(pairs["perf_onset"])))
+        half_pedal = _pedal_intervals_from_curve(pedal_curve, HALF_PEDAL_SOUNDING_THRESHOLD, perf_end)
+        sounding_pairs = _with_sounding_duration(pairs, half_pedal)
+        pedal_depth_mean = _pedal_depth_mean(pedal_curve, float(pairs["perf_onset"].min()), perf_end)
+    sounding_df = compute_gate_ratios(sounding_pairs, sounding=True)
     if len(sounding_df):
         mean_gate_sounding = float(sounding_df["gate"].mean())
         legato_fraction_sounding = float((sounding_df["gate"] > 0).mean())
@@ -533,18 +606,23 @@ def articulation(alignment: dict, pedal: list[tuple[float, float]] | None = None
         notes_zh.append(f"整體奏法{style}（{legato_fraction:.0%} 的轉移是重疊/圓滑的）。")
     else:
         notes_zh.append("沒有足夠的相鄰音符轉移可以評估奏法。")
+    if pedal_curve is not None and legato_fraction_sounding is not None:
+        notes_zh.append(f"算進踏板延音後，{legato_fraction_sounding:.0%} 的轉移聽起來是連著的。")
     if gate_corr is None:
         notes_zh.append("⚠️ 這份參考沒有足夠的音符時值變化可以比較，奏法只能描述實際彈法，不能判斷對錯。")
     for s, e, diss in dissonance_flags[:3]:
         notes_zh.append(f"{_format_mmss(s)}–{_format_mmss(e)} 踏板期間音符不協和度偏高（{diss:.2f}），可能和聲混濁，考慮提早換踏板。")
-    if pedal_coverage is not None:
+    if pedal_depth_mean is not None:
+        notes_zh.append(f"踏板平均深度 {pedal_depth_mean:.0%}（0% = 完全沒踩，100% = 一直踩到底；半踏板也算進去）。")
+    elif pedal_coverage is not None:
         notes_zh.append(f"踏板覆蓋率 {pedal_coverage:.0%}（實驗性指標，僅供參考）。")
 
     return {
         "raw": {
             "mean_gate": mean_gate, "legato_fraction": legato_fraction, "gate_corr": gate_corr,
             "mean_gate_sounding": mean_gate_sounding, "legato_fraction_sounding": legato_fraction_sounding,
-            "pedal_coverage": pedal_coverage, "n_dissonance_flags": len(dissonance_flags),
+            "pedal_coverage": pedal_coverage, "pedal_depth_mean": pedal_depth_mean,
+            "n_dissonance_flags": len(dissonance_flags),
         },
         "score_0_100": score,
         "n": n_gate,

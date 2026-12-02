@@ -24,6 +24,8 @@ Juslin 的 lens model：演奏者透過速度、力度、奏法、時間變化�
 | perf_arousal | 用 `expressive_pipeline.compute_local_arousal()`（跟樂譜端同一套權重，
   見 `docs/audio_expression_phaseB0_report_2026-10-30.md`）算出的逐音 arousal，
   片段內平均 | [-1, 1] |
+| perf_energy | 片段「平均力度」與「速度」（1 ÷ tempo_ratio_raw）在整首各片段中的排名百分位平均，
+  換成 [-1, 1]。2026-12-02 起 `pipeline.py` 的 arousal 曲線跟隨度改用這一欄 | [-1, 1] |
 
 **片段劃分**：
 - `segment="phrase"`（預設，`alignment["pairs"]` 有 `ref_time` 時才有效）：
@@ -42,6 +44,10 @@ Juslin 的 lens model：演奏者透過速度、力度、奏法、時間變化�
   看不出「整首都偏大聲/偏小聲」。
 - 片段數太少（< `MIN_SEGMENTS_FOR_NORMALIZATION`）時，z-score 的中位數/IQR 本身
   不可靠，正規化後的線索會是 `None`，不硬算。
+- `perf_energy`（2026-12-02）：PercePiano 驗證「同一段譜、不同演奏者」時，平均力度＋速度
+  跟專家「低→高能量」的 ρ 是 0.41，現行 `perf_arousal` 只有 0.22
+  （`docs/expression_metric_improvement_2026-12-02.md`）。這裡套用在「同一首演奏的各小節之間」
+  是同一個概念的延伸，這個用法本身沒有另外驗證過。`perf_arousal` 欄位保留不刪，方便比較。
 - `perf_arousal` 的樂譜端對照（B3 會用到）本身效度不高（VGMIDI 驗證 r≈0.2，
   見 `docs/expressive_decode_report.md`），這裡只是先把演奏端的同款指標算出來，
   不代表這個數字本身準。
@@ -124,6 +130,15 @@ def _robust_zscore(series: pd.Series) -> pd.Series:
     if not iqr:
         return pd.Series([None] * len(series), index=series.index, dtype=object)
     return (series - median) / iqr
+
+
+def _energy_from_level_and_speed(level: pd.Series, speed: pd.Series) -> pd.Series:
+    """片段的力度、速度各自在整首內排名百分位，取平均後換成 [-1, 1]。
+    速度缺值的片段只用力度；片段數 < 2 時排名沒有意義，全部回傳 None。"""
+    if level.notna().sum() < 2:
+        return pd.Series([None] * len(level), index=level.index, dtype=object)
+    ranks = pd.concat([level.rank(pct=True), speed.rank(pct=True)], axis=1)
+    return 2 * ranks.mean(axis=1, skipna=True) - 1
 
 
 def extract_cues(
@@ -211,8 +226,11 @@ def extract_cues(
     cues["attack_sharpness"] = (
         cues["attack_sharpness_raw"] / whole_attack_sharpness if whole_attack_sharpness else None
     )
+    speed = 1.0 / pd.to_numeric(cues["tempo_ratio_raw"], errors="coerce")
+    cues["perf_energy"] = _energy_from_level_and_speed(
+        pd.to_numeric(cues["level_raw"], errors="coerce"), speed)
 
     return cues[[
         "seg_start", "seg_end", "tempo_ratio", "level", "level_var", "legato", "legato_var",
-        "timing_var", "attack_sharpness", "pedal_ratio", "perf_arousal",
+        "timing_var", "attack_sharpness", "pedal_ratio", "perf_arousal", "perf_energy",
     ]]
