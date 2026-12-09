@@ -8,6 +8,13 @@
 曲子依難度排序好的表；這裡的「進度」就是「這個排序裡解鎖到第幾首」這個
 單一索引，不用額外設計複雜的狀態機。
 
+練習紀錄（2026-12-09，碩論範圍第 6 點）
+----
+`attempts` 是一個清單，每送出一次測驗（不管有沒有過關）就加一筆：時間、曲子、
+過關判定、指法符合率、聲音四項子分數＋總分、目標情緒與情緒分數。只存數字，
+不存影片/MIDI 路徑（Gradio 的暫存檔關掉就不見了，存了也沒用）。之後「進步曲線」
+（計畫 5-3）跟「依弱點推薦下一首」（4-3）都從這份紀錄讀。
+
 跟 `learning_gate.recommend_next_piece()` 用同一套排序基準（都是
 `sort_values("difficulty_score")`），兩邊才不會對不上。
 """
@@ -16,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime
 
 import pandas as pd
 
@@ -27,7 +35,7 @@ STATUS_LOCKED = "🔒 鎖定"
 
 
 def _default_state() -> dict:
-    return {"unlocked_up_to_index": 0, "passed_piece_ids": []}
+    return {"unlocked_up_to_index": 0, "passed_piece_ids": [], "attempts": []}
 
 
 def load_progress(path: str = PROGRESS_FILE) -> dict:
@@ -87,6 +95,7 @@ def mark_passed(piece_id: int, tiers_df: pd.DataFrame, state: dict) -> dict:
     new_state = {
         "unlocked_up_to_index": state.get("unlocked_up_to_index", 0),
         "passed_piece_ids": list(state.get("passed_piece_ids", [])),
+        "attempts": list(state.get("attempts", [])),  # 練習紀錄要原樣保留，不能因為過關就被洗掉
     }
     if piece_id not in new_state["passed_piece_ids"]:
         new_state["passed_piece_ids"].append(piece_id)
@@ -96,6 +105,52 @@ def mark_passed(piece_id: int, tiers_df: pd.DataFrame, state: dict) -> dict:
     if len(matches) and matches[0] == new_state["unlocked_up_to_index"]:
         new_state["unlocked_up_to_index"] = min(matches[0] + 1, len(sorted_df) - 1)
     return new_state
+
+
+def _num(value) -> float | None:
+    """numpy 數值／None 轉成可以存進 JSON 的 float 或 None（NaN 也當 None）。"""
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else round(f, 4)
+
+
+def attempt_record(result: dict, target_emotion: str | None = None, timestamp: datetime | None = None) -> dict:
+    """把 `learning_gate.evaluate_attempt()` 的回傳值濃縮成一筆可以存 JSON 的練習紀錄。"""
+    sound = result.get("sound") or {}
+    sub = sound.get("sub") or {}
+    emotion = result.get("emotion") or {}
+    return {
+        "time": (timestamp or datetime.now()).isoformat(timespec="seconds"),
+        "piece_id": int(result["piece_id"]) if result.get("piece_id") is not None else None,
+        "verdict": result.get("verdict"),
+        "passed": bool(result.get("passed")),
+        "match_rate": _num(result.get("match_rate")),
+        "n_compared": int(result.get("n_transitions") or 0),
+        "sound_overall": _num(sound.get("overall")),
+        "note_accuracy": _num(sub.get("note_accuracy")),
+        "timing": _num(sub.get("timing")),
+        "dynamics": _num(sub.get("dynamics")),
+        "articulation": _num(sub.get("articulation")),
+        "target_emotion": target_emotion or "不指定",
+        "emotion_consistency": _num((emotion.get("consistency") or {}).get("score_0_100")),
+        "arousal_following": _num((emotion.get("arousal_following") or {}).get("score_0_100")),
+    }
+
+
+def record_attempt(state: dict, record: dict) -> dict:
+    """回傳加上這筆紀錄的新 state（跟 `mark_passed` 一樣不就地修改）。"""
+    new_state = dict(state)
+    new_state["attempts"] = list(state.get("attempts", [])) + [record]
+    return new_state
+
+
+def attempts_for_piece(state: dict, piece_id: int) -> list[dict]:
+    """這首曲子的所有練習紀錄，依時間先後排列。"""
+    return [a for a in state.get("attempts", []) if a.get("piece_id") == piece_id]
 
 
 def progress_summary(tiers_df: pd.DataFrame, state: dict) -> str:
@@ -132,3 +187,24 @@ if __name__ == "__main__":
         save_progress(state, tmp_path)
         reloaded = load_progress(tmp_path)
         print("存檔/讀檔往返一致：", reloaded == state)
+
+    fake_result = {
+        "piece_id": first_piece_id, "verdict": "pass", "passed": True, "match_rate": 0.72,
+        "n_transitions": 40,
+        "sound": {"overall": 75.0, "sub": {"note_accuracy": 90.0, "timing": 70.0, "dynamics": None, "articulation": 60.0}},
+        "emotion": {"consistency": {"score_0_100": None}, "arousal_following": {"score_0_100": 55.0}},
+    }
+    state = record_attempt(state, attempt_record(fake_result))
+    state = mark_passed(second_piece_id, tiers_df, state)
+    print("過關後練習紀錄還在：", len(state["attempts"]) == 1)
+    print("這首的紀錄：", attempts_for_piece(state, first_piece_id))
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = os.path.join(tmpdir, "progress.json")
+        save_progress(state, tmp_path)
+        print("含紀錄的存檔/讀檔往返一致：", load_progress(tmp_path) == state)
+
+    old_format = {"unlocked_up_to_index": 3, "passed_piece_ids": [1, 2]}
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = os.path.join(tmpdir, "progress.json")
+        save_progress(old_format, tmp_path)
+        print("舊格式檔案讀進來會補上空的 attempts：", load_progress(tmp_path)["attempts"] == [])

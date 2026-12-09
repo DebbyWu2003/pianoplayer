@@ -34,7 +34,7 @@ import matplotlib.pyplot as plt  # noqa: E402（要先設定好 backend 再 impo
 # （實測：字顯示成空白，不是報錯，很容易沒注意到）。這台機器上有「微軟正黑體」
 # （Windows 內建），用它當第一優先；留 Noto Sans TC／DejaVu Sans 當退路，換到
 # 沒有微軟正黑體的機器時至少還有別的字型可用，不會整個排版爆掉。
-plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Noto Sans TC", "DejaVu Sans"]
+plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Noto Sans TC", "Heiti TC", "Arial Unicode MS", "DejaVu Sans"]  # Heiti TC／Arial Unicode MS 是 Mac 內建
 plt.rcParams["axes.unicode_minus"] = False  # 中文字型常常沒有負號字形，這裡圖的 y 軸有負值
 
 from emotion_cue_profiles import EMOTION_LABELS_ZH

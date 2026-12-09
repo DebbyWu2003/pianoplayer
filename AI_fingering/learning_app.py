@@ -12,6 +12,14 @@ Gradio app，**不碰 `app.py` 本身一行程式碼**（避免影響它已經�
 ----
   python learning_app.py                  # 啟動網頁介面（http://127.0.0.1:7861）
   python learning_app.py --smoke-test     # 只確認 app 建得起來、啟動得了
+
+2026-12-09（碩論範圍第 6 點）
+----
+- 測驗結果除了過關判定，另外顯示 `evaluate_attempt()` 已經算好的聲音表現（正確性/
+  節奏/力度/奏法）與情緒表現（目標情緒一致程度、激動程度曲線跟隨度＋曲線圖）。
+  這些分數只當回饋，不影響過關（決策 D2/D3，過關規則在 `learning_gate.py`）。
+- 每次送出測驗都存一筆練習紀錄（`learning_progress.record_attempt()`），選曲後
+  在兩個分頁都看得到這首曲子的歷次分數。
 """
 
 from __future__ import annotations
@@ -29,20 +37,27 @@ from app import (
     APP_THEME,
     CORNER_LABELS,
     HAND_SIZE_CHOICES,
+    SOUND_SUB_LABELS_ZH,
+    TARGET_EMOTION_CHOICES,
+    _progress_bar_line,
     auto_detect_initial_points,
     draw_points,
     load_first_frame,
     load_frame_at,
     on_image_click,
+    plot_arousal_curve,
     reset_points,
 )
 from learning_gate import evaluate_attempt
 from learning_progress import (
     STATUS_LOCKED,
+    attempt_record,
+    attempts_for_piece,
     load_progress,
     mark_passed,
     piece_status,
     progress_summary,
+    record_attempt,
     save_progress,
 )
 from piece_difficulty import list_pig_pieces
@@ -52,6 +67,14 @@ from transcribe_notes import transcribe_pig_piece
 TIERS_CSV = os.path.join(os.path.dirname(__file__), "piece_tiers.csv")
 PREVIEW_DIR = os.path.join(os.path.dirname(__file__), "learning_app_previews")
 TABLE_COLUMNS = ["編號", "作曲家", "曲名", "難度層", "狀態"]
+VERDICT_LABELS_ZH = {
+    "pass": "✅ 過關", "fail": "❌ 指法未達標", "fail_notes": "❌ 音符正確率未達標",
+    "insufficient_data": "⚠️ 資料不足", "no_data": "⚠️ 沒有比對到",
+}
+HISTORY_COLUMNS = [
+    "#", "時間", "結果", "指法符合率", "聲音總分", "正確性", "節奏", "力度", "奏法",
+    "目標情緒", "情緒一致程度", "激動曲線跟隨度",
+]
 
 
 def load_tiers() -> pd.DataFrame:
@@ -67,6 +90,82 @@ def build_piece_table(state: dict | None = None) -> pd.DataFrame:
     return df
 
 
+def _fmt_score(value) -> str:
+    return "—" if value is None else f"{value:.0f}"
+
+
+def build_history_table(piece_id: int | None, state: dict | None = None) -> pd.DataFrame:
+    """這首曲子的歷次練習紀錄，最新的在最上面。"""
+    if piece_id is None:
+        return pd.DataFrame(columns=HISTORY_COLUMNS)
+    state = state or load_progress()
+    attempts = attempts_for_piece(state, piece_id)
+    rows = []
+    for i, a in enumerate(attempts, start=1):
+        rate = a.get("match_rate")
+        rows.append([
+            i, a.get("time", "").replace("T", " "),
+            VERDICT_LABELS_ZH.get(a.get("verdict"), a.get("verdict") or "—"),
+            "—" if rate is None else f"{rate:.0%}",
+            _fmt_score(a.get("sound_overall")), _fmt_score(a.get("note_accuracy")),
+            _fmt_score(a.get("timing")), _fmt_score(a.get("dynamics")),
+            _fmt_score(a.get("articulation")), a.get("target_emotion") or "不指定",
+            _fmt_score(a.get("emotion_consistency")), _fmt_score(a.get("arousal_following")),
+        ])
+    return pd.DataFrame(rows[::-1], columns=HISTORY_COLUMNS)
+
+
+def describe_sound_result(sound: dict | None) -> str:
+    """測驗結果頁的聲音表現說明。跟 `app.py` 的版本不同：這裡一定有練習譜當參考，
+    所以正確性／節奏通常都算得出來；算不出來時是樣本太少。"""
+    if not sound:
+        return ""
+    overall = sound.get("overall")
+    overall_line = f"**總分：{overall:.0f}**" if overall is not None else "**總分：（資料不足，無法算總分）**"
+    sub_lines = "\n".join(
+        _progress_bar_line(label, (sound.get("sub") or {}).get(key)) for key, label in SOUND_SUB_LABELS_ZH.items()
+    )
+    advice = sound.get("advice_zh") or []
+    advice_lines = "\n".join(f"- {note}" for note in advice)
+    return (
+        "#### 🔊 聲音表現\n"
+        f"{overall_line}\n\n```\n{sub_lines}\n```\n\n"
+        + (f"**最重要的建議：**\n{advice_lines}\n\n" if advice_lines else "")
+        + "> 過關只看指法符合率＋音符正確率；節奏、力度、奏法分數只當練習回饋。\n\n"
+    )
+
+
+def describe_emotion_result(emotion: dict | None) -> str:
+    if not emotion:
+        return ""
+    target = emotion.get("target_emotion") or "不指定"
+    lines = [
+        "#### 🎭 情緒表現",
+        "> 情緒表現沒有標準答案，這裡看的是表情處理有沒有往你選的方向走，不是對錯判斷，也不影響過關。\n",
+    ]
+    if target != "不指定":
+        score = (emotion.get("consistency") or {}).get("score_0_100")
+        lines.append(
+            f"**跟「{target}」的表情線索一致程度：{score:.0f}/100**\n" if score is not None
+            else f"（跟「{target}」的一致程度：資料不足，無法評分）\n"
+        )
+    arousal_score = (emotion.get("arousal_following") or {}).get("score_0_100")
+    lines.append(
+        f"**激動程度曲線跟隨度（參考用）：{arousal_score:.0f}/100**\n" if arousal_score is not None
+        else "（激動程度曲線跟隨度：片段數太少，無法評分）\n"
+    )
+    advice = emotion.get("advice_zh") or []
+    if advice:
+        lines.append("**建議：**\n" + "\n".join(f"- {a}" for a in advice) + "\n")
+    lines.append(
+        "<details><summary>📐 進階：這些分數怎麼算？</summary>\n\n"
+        "激動程度曲線：目標來自這首曲子的練習譜，演奏端用每個片段的平均力度＋速度。"
+        "樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI），只能看大方向。"
+        "細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。\n\n</details>\n"
+    )
+    return "\n".join(lines) + "\n"
+
+
 def refresh_piece_list():
     state = load_progress()
     tiers_df = load_tiers()
@@ -80,18 +179,20 @@ def on_piece_select(df: pd.DataFrame, evt: gr.SelectData):
     info = f"**[{piece_id}] {row['作曲家']} - {row['曲名']}**（{row['難度層']}，{status}）"
 
     if status == STATUS_LOCKED:
-        return piece_id, None, info + "\n\n🔒 還沒解鎖，先完成前面已解鎖的曲子。", gr.update(interactive=False)
+        return (piece_id, None, info + "\n\n🔒 還沒解鎖，先完成前面已解鎖的曲子。",
+                gr.update(interactive=False), build_history_table(piece_id))
 
     pieces = list_pig_pieces()
     match = next((p for p in pieces if p["piece_id"] == piece_id), None)
     if match is None:
-        return piece_id, None, info + "\n\n⚠️ 找不到這首曲子的資料檔。", gr.update(interactive=False)
+        return (piece_id, None, info + "\n\n⚠️ 找不到這首曲子的資料檔。",
+                gr.update(interactive=False), build_history_table(piece_id))
 
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     preview_path = os.path.join(PREVIEW_DIR, f"{piece_id}.png")
     hands = load_and_annotate(match["file_path"])
     render_piano_roll(hands, preview_path, title=f"{row['作曲家']} - {row['曲名']}")
-    return piece_id, preview_path, info, gr.update(interactive=True)
+    return piece_id, preview_path, info, gr.update(interactive=True), build_history_table(piece_id)
 
 
 def on_generate_score(piece_id: int | None):
@@ -117,35 +218,44 @@ def on_generate_score(piece_id: int | None):
     return cache_busted_path, f"✅ 已產生標好指法的樂譜 PDF：{os.path.basename(pdf_path)}（可以直接打開，不用另外裝軟體）"
 
 
-def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence):
+def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence, target_emotion):
+    """回傳（過關訊息、聲音＋情緒說明、arousal 曲線圖、選曲表、練習紀錄表）。"""
+    def early(msg):
+        return msg, "", None, gr.update(), gr.update()
+
     if piece_id is None:
-        return "⚠️ 請先回「① 選曲」分頁選一首曲子。", gr.update()
+        return early("⚠️ 請先回「① 選曲」分頁選一首曲子。")
     if video_path is None or midi_path is None:
-        return "⚠️ 請先上傳影片跟 MIDI 檔。", gr.update()
+        return early("⚠️ 請先上傳影片跟 MIDI 檔。")
     if len(points) != 4:
-        return f"⚠️ 鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。", gr.update()
+        return early(f"⚠️ 鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。")
 
     calibration = {f"Point_{label}": f"{x:.0f}, {y:.0f}" for label, (x, y) in zip(CORNER_LABELS, points)}
     result = evaluate_attempt(
         video_path, midi_path, calibration, piece_id=piece_id, tiers_csv=TIERS_CSV,
         hand_size_mode=hand_size_mode, min_confidence=min_confidence,
+        target_emotion=target_emotion if target_emotion != "不指定" else None,
     )
 
     message = result["message"]
     table_update = gr.update()
+    # 不管有沒有過關，每次送出都存一筆練習紀錄（碩論範圍第 6 點）。
+    state = record_attempt(load_progress(), attempt_record(result, target_emotion))
     if result["passed"]:
-        state = load_progress()
-        tiers_df = load_tiers()
-        new_state = mark_passed(piece_id, tiers_df, state)
-        save_progress(new_state)
-        table_update = build_piece_table(new_state)
+        state = mark_passed(piece_id, load_tiers(), state)
+        table_update = build_piece_table(state)
         if result["next_piece"]:
             np_ = result["next_piece"]
             message += f"\n\n🎉 解鎖新曲目：[{np_['piece_id']}] {np_['composer']} - {np_['title']}（{np_['tier_label']}）"
         else:
             message += "\n\n🎉 已經是清單裡最後一首了，恭喜練完全部曲目！"
+    save_progress(state)
 
-    return message, table_update
+    n_attempts = len(attempts_for_piece(state, piece_id))
+    message = f"### {VERDICT_LABELS_ZH.get(result['verdict'], '')}\n\n{message}\n\n📝 已存成這首曲子的第 {n_attempts} 次練習紀錄。"
+    expression_md = describe_sound_result(result.get("sound")) + describe_emotion_result(result.get("emotion"))
+    arousal_plot = plot_arousal_curve(result.get("emotion"))
+    return message, expression_md, arousal_plot, table_update, build_history_table(piece_id, state)
 
 
 def build_app() -> gr.Blocks:
@@ -176,6 +286,8 @@ def build_app() -> gr.Blocks:
                             score_status = gr.Markdown()
                             score_file = gr.File(label="下載標好指法的樂譜（PDF）")
                     start_test_btn = gr.Button("✨ 開始測驗 →", variant="primary", interactive=False)
+                    gr.Markdown("#### 📝 這首曲子的練習紀錄（最新的在最上面）")
+                    history_table_1 = gr.Dataframe(headers=HISTORY_COLUMNS, interactive=False)
 
             with gr.TabItem("② 上傳與測驗", id=1):
                 with gr.Group(elem_classes="step-card"):
@@ -189,21 +301,32 @@ def build_app() -> gr.Blocks:
                         reset_btn = gr.Button("🔄 重新標記")
                     calib_status = gr.Markdown()
                     calib_time_slider = gr.Slider(0, 1, value=0, step=0.1, label="🎞️ 校正畫面的時間點（秒）")
+                target_emotion_dropdown = gr.Dropdown(
+                    list(TARGET_EMOTION_CHOICES), value="不指定",
+                    label="🎭 這次想表達的情緒（選填）",
+                    info="不影響過關。選了之後會多一項「表情線索一致程度」；不選的話只看激動程度曲線跟隨度。",
+                )
                 with gr.Accordion("進階設定", open=False):
                     hand_size_mode = gr.Dropdown(HAND_SIZE_CHOICES, value="auto", label="✋ 手掌大小")
                     min_confidence = gr.Slider(0.5, 1.0, value=0.8, step=0.05, label="🔍 信心門檻")
                 submit_btn = gr.Button("🚀 送出測驗", variant="primary")
                 result_md = gr.Markdown()
+                expression_md = gr.Markdown()
+                arousal_plot = gr.Image(label="📈 激動程度曲線：目標 vs 你的演奏", interactive=False)
+                gr.Markdown("#### 📝 這首曲子的練習紀錄（最新的在最上面）")
+                history_table_2 = gr.Dataframe(headers=HISTORY_COLUMNS, interactive=False)
                 back_btn = gr.Button("← 回「選曲」看最新進度")
 
         # ---- 分頁①：選曲 ----
         demo.load(refresh_piece_list, outputs=[piece_table, progress_md])
         piece_table.select(
             on_piece_select, inputs=piece_table,
-            outputs=[piece_id_state, practice_preview, selected_info, start_test_btn],
+            outputs=[piece_id_state, practice_preview, selected_info, start_test_btn, history_table_1],
         )
         generate_score_btn.click(on_generate_score, inputs=piece_id_state, outputs=[score_file, score_status])
-        start_test_btn.click(lambda: gr.Tabs(selected=1), outputs=tabs)
+        start_test_btn.click(lambda: gr.Tabs(selected=1), outputs=tabs).then(
+            build_history_table, inputs=piece_id_state, outputs=history_table_2
+        )
 
         # ---- 分頁②：上傳與測驗（互動邏輯直接重用 app.py）----
         video_input.change(
@@ -219,12 +342,13 @@ def build_app() -> gr.Blocks:
 
         submit_btn.click(
             submit_attempt,
-            inputs=[piece_id_state, video_input, midi_input, points_state, hand_size_mode, min_confidence],
-            outputs=[result_md, piece_table],
+            inputs=[piece_id_state, video_input, midi_input, points_state, hand_size_mode, min_confidence,
+                    target_emotion_dropdown],
+            outputs=[result_md, expression_md, arousal_plot, piece_table, history_table_2],
         )
         back_btn.click(lambda: gr.Tabs(selected=0), outputs=tabs).then(
             refresh_piece_list, outputs=[piece_table, progress_md]
-        )
+        ).then(build_history_table, inputs=piece_id_state, outputs=history_table_1)
 
     return demo
 

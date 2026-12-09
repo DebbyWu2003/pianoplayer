@@ -54,7 +54,7 @@ import matplotlib.pyplot as plt
 import tensorflow as tf
 
 matplotlib.use("Agg")  # 純存檔用，不需要互動視窗（跟其他本專案的畫圖腳本一致）
-matplotlib.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Microsoft YaHei", "SimSun"]
+matplotlib.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Microsoft YaHei", "SimSun", "Heiti TC", "Arial Unicode MS"]  # 後兩個是 Mac 內建
 matplotlib.rcParams["axes.unicode_minus"] = False  # 中文字體底下負號會變方塊，關掉用 ASCII 減號
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
