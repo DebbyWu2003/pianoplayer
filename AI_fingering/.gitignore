@@ -22,6 +22,9 @@ mediapipe_models/
 # 使用者自己拍的手掌大小驗證素材（真人影片/量測數據，個人資料不宜提交）
 hand_span_ground_truth.csv
 hand_span_validation.csv
+# hand_scale_validation.py（以琴鍵為比例尺的物品照片驗證）：照片與逐筆標記，原始素材不提交
+hand_scale_photos/
+hand_scale_validation.csv
 *.own_handskeleton.json
 
 # CIPI derived features (contain Henle labels; CIPI license forbids redistribution)
