@@ -528,3 +528,12 @@ Juslin & Laukka (2003) 原文在 APA 付費資料庫，台科大沒有訂，台�
 | PianoVision | https://www.meta.com/experiences/pianovision/5271074762922599/ |
 | Meta Quest 最低年齡 | https://roadtovr.com/meta-quest-age-limit-10-years/ |
 | 琴鍵尺寸 | https://en.wikipedia.org/wiki/Musical_keyboard |
+
+---
+
+## 12. 補查：4-1 排序公式依據（2026-11-18）
+
+| 文獻 | 完整出處 | 計畫中用途 | 備註 |
+|---|---|---|---|
+| Liu, Liu & Liu (2013) | Risk evaluation approaches in failure mode and effects analysis: A literature review. *Expert Systems with Applications*, 40(2), 828–838. DOI 10.1016/j.eswa.2012.08.010 | 4-1 排序公式：FMEA 風險優先數（嚴重度 × 發生頻率 × 偵測度）為類比依據；該文回顧 RPN 的已知限制（權重、尺度），支持本計畫做敏感度分析 | 書目已核對；只讀到摘要層級 |
+| Duke, Simmons & Cash (2009) | It's not how much; it's how: Characteristics of practice behavior and retention of performance skills. *Journal of Research in Music Education*, 56(4), 310–321. DOI 10.1177/0022429408328851 | 4-1：練習成效最好的鋼琴學生會精確找出錯誤位置與來源並針對該處修正 → 支持「聚焦問題段落」 | ⚠️ 期刊頁面付費（403），策略細節來自二手整理；17 位鋼琴主修生、相關性研究，引用時寫保守 |
