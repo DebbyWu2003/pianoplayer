@@ -54,7 +54,7 @@ A6-3／A6-4 或改聲音指標時才用到，結果數字已經寫在報告裡�
 
 ## 3. 到 Windows 之後的清單
 
-1. **拉最新程式**：`git pull`（最新一筆應該是 `7f477cf`）。
+1. **拉最新程式**：`git pull`，拉到 GitHub 上最新的一筆（這份文件本身也在裡面）。
 2. **刪掉舊的學習進度**（如果有）：`AI_fingering\learning_progress.json`。分級順序改了，舊檔的
    「解鎖到第幾首」會對到別首曲子。
 3. **確認套件**：`requirements.txt` 是 2026-08-28 凍結的，沒有列 gradio、mediapipe、opencv、librosa、
@@ -80,15 +80,66 @@ A6-3／A6-4 或改聲音指標時才用到，結果數字已經寫在報告裡�
 
 ## 4. 不在 git 裡、要另外帶的檔案
 
-用雲端硬碟或隨身碟帶（CIPI 也是，但已經在 Windows 上了）：
+用雲端硬碟或隨身碟帶，放回 Windows 專案資料夾的**同一個相對位置**（例：Mac 的 `pianoplayer/nstc_draft/`
+→ Windows 的 `C:\pianoplayer\nstc_draft\`），記憶和文件裡寫的路徑才對得上。帶之前先在 PowerPoint／Word
+存檔關掉；`~$` 開頭的是 Office 開著時的暫存檔，不用帶。
 
-- 簡報：`1215個咪_職業vs業餘比較.pptx`（12/09 加了第 6～11 張）、`1201個咪.pptx`、`碩論進度報告_2026-11-27.pptx` 等
-- 國科會：`nstc_draft/`、`nstc_proposal_plan_2026-11-06.md`、各版 `.docx`／`.pptx`
-- 帶之前先在 PowerPoint／Word 存檔關掉（看到 `~$` 開頭的檔案代表還開著，不用帶）
+### 國科會計畫（都在 `pianoplayer/` 根目錄）
+
+| 檔案／資料夾 | 說明 |
+|---|---|
+| `nstc_draft/`（整個資料夾） | **最重要**。`CM03_研究計畫內容.docx` 是目前的正式版（12/08 改過 Vision Pro 版），`.md` 分節檔從 11/26 起就過時了；`CM03_v10.pdf` 是最新匯出；`CM02_摘要.docx`；`CM07_CM10_規劃草案_2026-12-08.docx/.md`（12/07 版已被取代）；`figures/`（各圖的 HTML 原始檔＋PNG，改圖要用）；`審查意見/`；各 `_備份_*.docx` 可以不帶 |
+| `nstc_CM02_CM03_撰寫指南與提示詞_2026-11-24.md` | CM02／CM03 撰寫指南 |
+| `nstc_proposal_plan_2026-11-06.md` | 規劃文件（部分內容已被 CM03 定稿取代，以 CM03 為準） |
+| `國科會計畫_六階段規劃_討論版_v3_2026-11-23.docx` 等各版 `.docx`、`1124國科會計畫_六階段規劃_報告_v4_2026-11-23.pptx`、`1124_國科會六階段規劃.pdf` | 給老師看過的歷史版本，需要時才帶 |
+| `nstc sample/` | 範例計畫書，**保密**：只供參考結構，不要上傳到公開地方、不要引用內容 |
+
+### 碩論進度報告簡報（`pianoplayer/` 根目錄）
+
+`1215個咪_職業vs業餘比較.pptx`（12/09 加了第 6～11 張）、`1201個咪.pptx`、`碩論進度報告_2026-11-27.pptx`、
+`1110個咪_聲音與情緒評分功能 進度報告.pptx`
+
+### 只在 Mac 上可用的做法
+
+記憶裡記的「用 osascript 叫 Word／PowerPoint 匯出 PDF」是 Mac 專用。Windows 上請 Claude 改用
+PowerShell 呼叫 Office（COM），或自己在 Word／PowerPoint 裡另存 PDF。
 
 ---
 
-## 5. 接下來的工作
+## 5. 記憶檔怎麼搬
+
+Claude Code 的記憶存在**每台電腦自己的**使用者資料夾，不會跟著 git 走。Mac 上的位置：
+
+```
+~/.claude/projects/-Users-wuyingjie-Desktop-pianoplayer/memory/
+```
+
+裡面 7 個檔（`MEMORY.md` 是索引，其餘每檔一則）：
+
+| 檔案 | 內容 | Windows 需不需要 |
+|---|---|---|
+| `thesis-progress-2026-12-09.md` | 12/09 進度、使用者的決定、要問老師的問題 | 需要（大部分也寫在這份文件） |
+| `thesis-uses-nstc-methods.md` | 碩論沿用國科會方法、範圍在 `TODO.md` | 需要 |
+| `nstc-proposal-plan.md` | **國科會計畫的完整脈絡**：CM03 以 `.docx` 為準、圖的編號、老師 12/01～12/08 的決定、選項 B 揭露規則、編輯 docx 的方法 | **一定要**（只存在記憶裡，repo 沒有） |
+| `cipi-dataset.md` | CIPI 結構與注意事項 | 需要（部分也在 `cipi_difficulty_handoff_2026-11-16.md`） |
+| `audio-expression-scoring-plan.md` | 聲音／情緒評分計畫的位置 | 需要 |
+| `laptop-light-compute.md` | 在 Mac 筆電上跑東西前先說負擔 | 不需要（Windows 是桌機），帶了也無妨 |
+
+**搬法：**
+
+1. 在 Mac 把整個 `memory/` 資料夾複製出來（Finder 按 `⌘⇧G` 貼上上面的路徑）。
+2. 在 Windows 的專案資料夾（例：`C:\pianoplayer`）先開一次 Claude Code，它會在
+   `C:\Users\<你的帳號>\.claude\projects\` 底下建立一個對應這個專案的資料夾（名稱由路徑轉換而來，
+   例如 `C--pianoplayer`）。
+3. 把 7 個檔案放進那個資料夾裡的 `memory\`（沒有就自己建）。
+4. 不確定是哪個資料夾的話，把檔案放在任何地方，跟 Windows 的 Claude 說「幫我把這些記憶檔放到這個
+   專案的記憶資料夾」。
+5. 記憶裡的路徑是 Mac 的寫法（`~/Desktop/...`）；Windows 的 Claude 看到時要換成 Windows 的對應位置，
+   可以在第一次對話時提醒它。
+
+---
+
+## 6. 接下來的工作
 
 | 項目 | 誰 | 說明 |
 |---|---|---|
@@ -97,4 +148,7 @@ A6-3／A6-4 或改聲音指標時才用到，結果數字已經寫在報告裡�
 | 12/15 問老師 | 使用者 | A6-4「方向一致但不顯著」、踏板修正要不要註明、Henle 切點、單一樂章用整首等級 |
 | **混合曲庫**（下一個實作） | Claude | CIPI Henle 1～3 級 109 首放進學習系統：MusicXML → 音符表（`cipi_difficulty.parse_musicxml_notes` 可重用）→ 指法模型產生指法 → 練習圖／PDF／參考指法 JSON → 進 `piece_tiers.csv`；跟 PIG 重疊時用 PIG 人工指法；用 64 個帶編者指法的 CIPI 檔抽查。約 2～3 天 |
 
-開新對話時說「接著做混合曲庫」，並請 Claude 先讀這份文件和 `henle_tiers_report_2026-12-09.md`。
+### Windows 第一次開新對話時可以這樣說
+
+> 先讀 `AI_fingering/docs/windows_handoff_2026-12-09.md` 和 `AI_fingering/TODO.md`。Mac 的記憶檔我已經放進
+> 這個專案的記憶資料夾了（路徑是 Mac 寫法，請換成 Windows 的位置）。然後接著做混合曲庫。
