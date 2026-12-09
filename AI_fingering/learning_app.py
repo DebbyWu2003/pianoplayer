@@ -57,6 +57,7 @@ from learning_progress import (
     mark_passed,
     piece_status,
     progress_summary,
+    sorted_tiers,
     record_attempt,
     save_progress,
 )
@@ -66,7 +67,7 @@ from transcribe_notes import transcribe_pig_piece
 
 TIERS_CSV = os.path.join(os.path.dirname(__file__), "piece_tiers.csv")
 PREVIEW_DIR = os.path.join(os.path.dirname(__file__), "learning_app_previews")
-TABLE_COLUMNS = ["編號", "作曲家", "曲名", "難度層", "狀態"]
+TABLE_COLUMNS = ["編號", "作曲家", "曲名", "難度層", "Henle 等級", "狀態"]
 VERDICT_LABELS_ZH = {
     "pass": "✅ 過關", "fail": "❌ 指法未達標", "fail_notes": "❌ 音符正確率未達標",
     "insufficient_data": "⚠️ 資料不足", "no_data": "⚠️ 沒有比對到",
@@ -84,7 +85,16 @@ def load_tiers() -> pd.DataFrame:
 def build_piece_table(state: dict | None = None) -> pd.DataFrame:
     state = state or load_progress()
     tiers_df = load_tiers()
+    tiers_df = sorted_tiers(tiers_df)  # 表格照練習順序排
     df = tiers_df[["piece_id", "composer", "title", "tier_label"]].copy()
+    if "henle_level" in tiers_df.columns:
+        # 真實 Henle 等級直接顯示；模型預測的加「≈」，讓使用者知道是估計值
+        df["henle"] = [
+            f"≈{lv}（預測）" if src == "predicted" else str(lv)
+            for lv, src in zip(tiers_df["henle_level"], tiers_df["henle_source"])
+        ]
+    else:
+        df["henle"] = "—"
     df["狀態"] = piece_status(tiers_df, state)
     df.columns = TABLE_COLUMNS
     return df

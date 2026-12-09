@@ -168,7 +168,9 @@ def recommend_next_piece(tiers_df: pd.DataFrame, piece_id: int) -> dict | None:
     往下一列找即可；如果這首是某層的最後一首，下一列自然就是下一層的
     第一首，不用額外寫「跨層」的特殊邏輯。
     """
-    sorted_df = tiers_df.sort_values("difficulty_score").reset_index(drop=True)
+    from learning_progress import sorted_tiers  # 跟解鎖進度用同一套順序
+
+    sorted_df = sorted_tiers(tiers_df)
     matches = sorted_df.index[sorted_df["piece_id"] == piece_id]
     if len(matches) == 0 or matches[0] + 1 >= len(sorted_df):
         return None

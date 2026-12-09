@@ -15,8 +15,8 @@
 不存影片/MIDI 路徑（Gradio 的暫存檔關掉就不見了，存了也沒用）。之後「進步曲線」
 （計畫 5-3）跟「依弱點推薦下一首」（4-3）都從這份紀錄讀。
 
-跟 `learning_gate.recommend_next_piece()` 用同一套排序基準（都是
-`sort_values("difficulty_score")`），兩邊才不會對不上。
+跟 `learning_gate.recommend_next_piece()` 用同一套排序基準（都呼叫
+`sorted_tiers()`），兩邊才不會對不上。
 """
 
 from __future__ import annotations
@@ -55,8 +55,15 @@ def save_progress(state: dict, path: str = PROGRESS_FILE) -> None:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
 
-def _sorted_tiers(tiers_df: pd.DataFrame) -> pd.DataFrame:
-    return tiers_df.sort_values("difficulty_score").reset_index(drop=True)
+def sorted_tiers(tiers_df: pd.DataFrame) -> pd.DataFrame:
+    """練習順序。2026-12-09 起 `piece_tiers.csv` 有 `progression_order`（先依 Henle 等級、
+    同級再依預測值），舊版只有 `difficulty_score`。`learning_gate.recommend_next_piece()`
+    也用這個函式，兩邊順序才一致。"""
+    key = "progression_order" if "progression_order" in tiers_df.columns else "difficulty_score"
+    return tiers_df.sort_values(key).reset_index(drop=True)
+
+
+_sorted_tiers = sorted_tiers  # 舊名稱，檔案內其他地方仍在用
 
 
 def piece_status(tiers_df: pd.DataFrame, state: dict) -> pd.Series:
