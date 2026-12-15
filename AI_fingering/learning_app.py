@@ -62,6 +62,7 @@ from learning_progress import (
     save_progress,
 )
 from piece_difficulty import list_all_pieces
+from weakness_selection import MIN_SAMPLES_PER_DIMENSION, recommend_by_weakness
 from piece_practice_view import load_and_annotate, render_piano_roll
 from transcribe_notes import transcribe_pig_piece
 
@@ -176,10 +177,33 @@ def describe_emotion_result(emotion: dict | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def describe_weakness_recommendation(tiers_df: pd.DataFrame, state: dict) -> str:
+    """4-3「依弱點安排下一首練習曲」的推薦文字。純粹是額外提示，不影響既有的
+    線性解鎖／過關判定——候選範圍本身就限定在已解鎖、還沒過關的曲子裡
+    （`weakness_selection.candidate_pool()`），不會因為被推薦就提早解鎖任何曲子。
+    """
+    n_attempts = len(state.get("attempts", []))
+    if n_attempts < MIN_SAMPLES_PER_DIMENSION:
+        return (
+            f"💡 再多練習幾次（目前 {n_attempts} 次），系統會依你的弱點推薦下一首練習曲。"
+        )
+    rec = recommend_by_weakness(tiers_df, state)
+    if rec is None:
+        return "💡 目前沒有符合推薦條件的曲子（可能已解鎖的曲子都練完了，或弱點還不夠明顯）。"
+    return (
+        f"💡 **依弱點建議練習**：[{rec['piece_id']}] {rec['composer']} - {rec['title']}"
+        f"（最近「{rec['dimension_label']}」偏弱）\n{rec['reason']}"
+    )
+
+
 def refresh_piece_list():
     state = load_progress()
     tiers_df = load_tiers()
-    return build_piece_table(state), f"### 📊 {progress_summary(tiers_df, state)}"
+    return (
+        build_piece_table(state),
+        f"### 📊 {progress_summary(tiers_df, state)}",
+        describe_weakness_recommendation(tiers_df, state),
+    )
 
 
 def on_piece_select(df: pd.DataFrame, evt: gr.SelectData):
@@ -286,6 +310,7 @@ def build_app() -> gr.Blocks:
         with gr.Tabs() as tabs:
             with gr.TabItem("① 選曲", id=0):
                 progress_md = gr.Markdown()
+                weakness_md = gr.Markdown()
                 piece_table = gr.Dataframe(interactive=False)
                 with gr.Group(elem_classes="step-card"):
                     selected_info = gr.Markdown("👆 點表格裡任何一首已解鎖的曲子，看練習畫面。")
@@ -328,7 +353,7 @@ def build_app() -> gr.Blocks:
                 back_btn = gr.Button("← 回「選曲」看最新進度")
 
         # ---- 分頁①：選曲 ----
-        demo.load(refresh_piece_list, outputs=[piece_table, progress_md])
+        demo.load(refresh_piece_list, outputs=[piece_table, progress_md, weakness_md])
         piece_table.select(
             on_piece_select, inputs=piece_table,
             outputs=[piece_id_state, practice_preview, selected_info, start_test_btn, history_table_1],
@@ -357,7 +382,7 @@ def build_app() -> gr.Blocks:
             outputs=[result_md, expression_md, arousal_plot, piece_table, history_table_2],
         )
         back_btn.click(lambda: gr.Tabs(selected=0), outputs=tabs).then(
-            refresh_piece_list, outputs=[piece_table, progress_md]
+            refresh_piece_list, outputs=[piece_table, progress_md, weakness_md]
         ).then(build_history_table, inputs=piece_id_state, outputs=history_table_1)
 
     return demo
