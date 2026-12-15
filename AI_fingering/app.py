@@ -675,29 +675,73 @@ def run_analysis(
     )
 
 
-# 粉彩、圓角、友善字體——讓介面看起來柔和一點，不是冷冰冰的工程工具。
-APP_THEME = gr.themes.Soft(
-    primary_hue=gr.themes.colors.sky,
-    secondary_hue=gr.themes.colors.cyan,
+# 2026-12-15 改版（第三輪，定案）。使用者指名喜歡計畫書圖十～圖十二（表現
+# 儀表板／練習歷程的畫面規劃示意圖）那種風格：淺灰色底、白色面板＋細邊框、
+# 藍色當主色、橘色當標註／強調色（圖裡的編號圓標、優先練習段落、本次數據線
+# 都是橘色）。原本還原了圖裡 macOS 風格的三色視窗列，使用者看過後決定拿掉，
+# 其餘保留。不是借用計畫書的「整份文件」風格（第一輪）也不是「更可愛」
+# （第二輪）。
+_DASH_BLUE = gr.themes.Color(
+    c50="#EEF4FB", c100="#DCE9F7", c200="#B9D3EF", c300="#8FB8E3",
+    c400="#5F97D2", c500="#3B7CC2", c600="#2D63A0", c700="#234C7C",
+    c800="#1A3A5E", c900="#132B45", c950="#0D1E30",
+)
+_DASH_ORANGE = gr.themes.Color(
+    c50="#FDF2E9", c100="#FBE3CC", c200="#F6C699", c300="#F0A666",
+    c400="#E8833A", c500="#D96E20", c600="#B25718", c700="#8A4312",
+    c800="#62300D", c900="#402008", c950="#271405",
+)
+
+APP_THEME = gr.themes.Default(
+    primary_hue=_DASH_BLUE,
+    secondary_hue=_DASH_ORANGE,
     neutral_hue=gr.themes.colors.slate,
-    font=[gr.themes.GoogleFont("Nunito"), "ui-sans-serif", "system-ui", "sans-serif"],
+    font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
 ).set(
-    button_large_radius="999px",
-    button_small_radius="999px",
-    block_radius="20px",
-    block_shadow="0 4px 16px rgba(0,0,0,0.06)",
+    button_large_radius="8px",
+    button_small_radius="6px",
+    block_radius="14px",
+    block_shadow="0 2px 8px rgba(20,40,70,0.08)",
+    block_border_width="1px",
+    body_background_fill="#EEF0F3",
+    body_background_fill_dark="#EEF0F3",
 )
 
 APP_CSS = """
 .gradio-container {
-    background: linear-gradient(135deg, #eafbff 0%, #e4f3ff 100%) !important;
+    background: #EEF0F3 !important;
 }
-.step-card {
+h1, h2, h3 {
+    color: #234C7C !important;
+    font-weight: 700 !important;
+}
+/* 2026-12-15：使用者看過三色點（還原圖十一／十二的視窗列）後決定拿掉，
+   其餘（淺灰底、白面板、藍＋橘配色、表格樣式）維持。
+   ⚠️ Gradio 把 elem_classes 同時套到外層跟內層兩層 div（同一個 Group 渲染出
+   巢狀的兩個 .step-card），直接用 `.step-card` 選會套兩次、卡片疊卡片。用
+   `:not(.step-card *)` 只選「不是任何 .step-card 的子孫」的那層（也就是最
+   外層那一層），內層那個維持 Gradio 預設、不額外加樣式。 */
+.step-card:not(.step-card *) {
     background: white !important;
-    border-radius: 20px !important;
-    padding: 16px !important;
+    border: 1px solid #DCE0E6 !important;
+    border-radius: 14px !important;
+    padding: 18px !important;
     margin-bottom: 14px !important;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.06) !important;
+    box-shadow: 0 2px 8px rgba(20,40,70,0.08) !important;
+}
+/* 表格比照圖裡的資料表：細格線＋淺藍表頭，深藍文字。 */
+table, [role="grid"] {
+    border-collapse: collapse !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+}
+table thead th, [role="grid"] [role="columnheader"] {
+    background: #DCE9F7 !important;
+    color: #234C7C !important;
+    font-weight: 700 !important;
+}
+table td, table th, [role="grid"] [role="gridcell"] {
+    border: 1px solid #E3E7EC !important;
 }
 /* 分頁標籤只當「目前在第幾頁」的指示燈，不給使用者直接點擊跳頁——只能用
    頁面裡的「上一步／下一步」按鈕導覽。故意只用 CSS 擋點擊（不是用 Gradio
