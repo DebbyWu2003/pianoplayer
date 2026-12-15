@@ -61,7 +61,7 @@ from learning_progress import (
     record_attempt,
     save_progress,
 )
-from piece_difficulty import list_pig_pieces
+from piece_difficulty import list_all_pieces
 from piece_practice_view import load_and_annotate, render_piano_roll
 from transcribe_notes import transcribe_pig_piece
 
@@ -192,7 +192,7 @@ def on_piece_select(df: pd.DataFrame, evt: gr.SelectData):
         return (piece_id, None, info + "\n\n🔒 還沒解鎖，先完成前面已解鎖的曲子。",
                 gr.update(interactive=False), build_history_table(piece_id))
 
-    pieces = list_pig_pieces()
+    pieces = list_all_pieces()
     match = next((p for p in pieces if p["piece_id"] == piece_id), None)
     if match is None:
         return (piece_id, None, info + "\n\n⚠️ 找不到這首曲子的資料檔。",

@@ -66,7 +66,7 @@ if _REPO_ROOT not in sys.path:
 from pianoplayer.scorereader import reader_PIG
 
 import infer_fingering
-from piece_difficulty import list_pig_pieces
+from piece_difficulty import list_all_pieces, piece_output_name
 
 # 跟 piece_practice_view.py 同一個已知環境限制：infer_fingering.py 預設的
 # checkpoint 目錄在這台機器不存在，導去現有的正式 production checkpoint。
@@ -348,7 +348,14 @@ def render_musicxml_to_pdf(
     tk = verovio.toolkit()
     resource_path = os.path.join(os.path.dirname(verovio.__file__), "data")
     tk.setResourcePath(resource_path)
-    if not tk.loadFile(musicxml_path):
+    # 2026-12-15 混合曲庫：不用 tk.loadFile(musicxml_path)——verovio 是 C++
+    # 擴充套件，實測對含非 ASCII 字元（CIPI 曲名/作曲家常有重音符號，例如
+    # Bartók、Dvořák）或某些標點的檔名路徑會讀檔失敗（loadFile 回傳 False，
+    # 但同一個檔案內容用 loadData 讀字串完全沒問題）。改成自己讀檔內容用
+    # loadData()，完全繞過路徑編碼問題，PIG 曲子（檔名多半是 ASCII）行為不變。
+    with open(musicxml_path, encoding="utf-8") as f:
+        musicxml_content = f.read()
+    if not tk.loadData(musicxml_content):
         raise RuntimeError(f"verovio 讀不懂這份樂譜：{musicxml_path}")
 
     options = dict(VEROVIO_OPTIONS)
@@ -376,46 +383,72 @@ def render_musicxml_to_pdf(
             renderPDF.draw(drawing, c, 0, y_offset)
 
             if i == 1 and has_header:
-                if title:
-                    c.setFont("Helvetica-Bold", 20)
-                    c.drawCentredString(A4[0] / 2, A4[1] - 32, title)
                 if composer:
                     c.setFont("Helvetica", 12)
                     c.drawRightString(A4[0] - 40, A4[1] - 32, composer)
+                if title:
+                    # 2026-12-15 混合曲庫踩到的真 bug：CIPI 曲名常比 PIG 長很多
+                    # （例如「Bagatelle (Für Elise) a minor WoO 59」），原本固定
+                    # 20pt 置中 + 作曲家靠右的排版，PIG 短曲名從沒出過問題，但長
+                    # 曲名置中後的右半段會直接疊到作曲家文字上（肉眼打開 PDF才
+                    # 看到，字串存不存在的檢查完全測不出來）。改成動態縮小標題
+                    # 字級，縮到置中後的寬度不會跟作曲家保留的區域重疊為止，
+                    # PIG 的短曲名跟原本一樣是 20pt，不受影響。
+                    gap = 20.0
+                    composer_width = c.stringWidth(composer, "Helvetica", 12) if composer else 0.0
+                    right_boundary = A4[0] - 40 - (composer_width + gap if composer else 0.0)
+                    max_title_width = min(A4[0] - 80, 2 * (right_boundary - A4[0] / 2))
+                    font_size = 20
+                    while font_size > 9 and c.stringWidth(title, "Helvetica-Bold", font_size) > max_title_width:
+                        font_size -= 1
+                    c.setFont("Helvetica-Bold", font_size)
+                    c.drawCentredString(A4[0] / 2, A4[1] - 32, title)
 
             c.showPage()
     c.save()
     return pdf_path
 
 
+_REAL_SCORE_EXTS = (".musicxml", ".xml", ".mxl")  # 本身就是正式樂譜，不用再轉譜量化一次
+
+
 def transcribe_pig_piece(piece_id: int | None, input_path: str | None, output_dir: str) -> dict:
+    """曲名雖然還叫「transcribe_pig_piece」（沿用舊呼叫端的名字，learning_gate.py／
+    learning_app.py 都是這樣 import 的，不改名減少改動範圍），但 2026-12-15
+    混合曲庫上線後，也要能處理 CIPI 曲子——CIPI 的輸入本身就是正式 MusicXML
+    （不像 PIG 只有音符事件 `.txt`），不需要 `transcribe_to_musicxml()` 這一步
+    量化轉譜，直接把原始檔案交給 `infer_fingering.run_inference()` 標指法即可。
+    """
     title = composer = None
     if input_path is None:
         if piece_id is None:
             raise SystemExit("需要指定 --piece-id 或 --input 其中一個。")
-        pieces = list_pig_pieces()
+        pieces = list_all_pieces()
         match = next((p for p in pieces if p["piece_id"] == piece_id), None)
         if match is None:
-            raise SystemExit(f"piece_id={piece_id} 不在 PIG 150 首曲子清單裡。")
+            raise SystemExit(f"piece_id={piece_id} 不在曲庫清單裡（piece_tiers.csv）。")
         input_path = match["file_path"]
-        name = f"{match['piece_id']}_{match['composer']}_{match['title']}".replace(" ", "_")
+        name = piece_output_name(match["piece_id"], match["composer"], match["title"])
         title, composer = match["title"], match["composer"]
     else:
         name = os.path.splitext(os.path.basename(input_path))[0]
 
-    rh_notes = reader_PIG(input_path, 0)
-    lh_notes = reader_PIG(input_path, 1)
-    if not rh_notes and not lh_notes:
-        raise SystemExit(f"讀不到任何音符：{input_path}")
-
     os.makedirs(output_dir, exist_ok=True)
-    transcribed_path = os.path.join(output_dir, f"{name}_transcribed.musicxml")
     fingered_path = os.path.join(output_dir, f"{name}_fingered.xml")
     pdf_path = os.path.join(output_dir, f"{name}_fingered.pdf")
     reference_path = os.path.join(output_dir, f"{name}_reference_fingering.json")
 
-    transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path, title=title, composer=composer)
-    print(f"轉譜完成（尚未標指法）：{transcribed_path}")
+    if os.path.splitext(input_path)[1].lower() in _REAL_SCORE_EXTS:
+        transcribed_path = input_path
+        print(f"輸入本身已是正式樂譜，略過轉譜量化：{transcribed_path}")
+    else:
+        rh_notes = reader_PIG(input_path, 0)
+        lh_notes = reader_PIG(input_path, 1)
+        if not rh_notes and not lh_notes:
+            raise SystemExit(f"讀不到任何音符：{input_path}")
+        transcribed_path = os.path.join(output_dir, f"{name}_transcribed.musicxml")
+        transcribe_to_musicxml(rh_notes, lh_notes, transcribed_path, title=title, composer=composer)
+        print(f"轉譜完成（尚未標指法）：{transcribed_path}")
 
     _resolved, rh_fingered, lh_fingered = infer_fingering.run_inference(
         transcribed_path, fingered_path, return_noteseqs=True,

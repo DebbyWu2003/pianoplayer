@@ -153,6 +153,39 @@ def compute_piece_signals(file_path: str) -> dict | None:
 
 SIGNAL_COLUMNS = ["note_density", "interval_velocity", "chord_complexity", "finger_cost"]
 
+DEFAULT_TIERS_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "piece_tiers.csv")
+
+
+def list_all_pieces(tiers_csv: str = DEFAULT_TIERS_CSV) -> list[dict]:
+    """混合曲庫（PIG＋CIPI）版的 piece_id → file_path/composer/title 查詢表。
+
+    跟 `list_pig_pieces()` 不同：這個直接讀已經分級好的 `piece_tiers.csv`
+    （混合曲庫上線後，裡面同時有 PIG 150 首和 CIPI Henle 1~3 級的曲子），
+    不是重新掃 PIG 資料夾——UI／過關判定／產生正式樂譜這些只需要「這個
+    piece_id 對應哪個檔案」的地方統一改用這個，PIG 和 CIPI 曲子一視同仁。
+    `list_pig_pieces()` 本身保留不變，給 `piece_difficulty.py` 自己重算
+    PIG 難度分數時用。
+    """
+    df = pd.read_csv(tiers_csv)
+    return df[["piece_id", "file_path", "composer", "title"]].to_dict("records")
+
+
+_ILLEGAL_FILENAME_CHARS = str.maketrans("", "", '<>:"/\\|?*')
+
+
+def piece_output_name(piece_id: int, composer: str, title: str) -> str:
+    """`transcribe_notes.transcribe_pig_piece()` 和 `learning_gate._piece_output_name()`
+    都要用同一個檔名規則才找得到同一份輸出檔，统一成這支函式，不要各自維護一份。
+
+    2026-12-15 混合曲庫踩到的真 bug：CIPI 有些曲名本身帶雙引號（例如
+    `Piece from the "London Music Book"`），原本只有 `.replace(" ", "_")`，
+    雙引號在 Windows 檔名裡是非法字元，寫檔直接 `OSError: [Errno 22]
+    Invalid argument`。這裡把 Windows／macOS 都不允許的檔名字元
+    （`<>:"/\\|?*`）整個拿掉，不只處理空白。
+    """
+    raw = f"{piece_id}_{composer}_{title}".replace(" ", "_")
+    return raw.translate(_ILLEGAL_FILENAME_CHARS)
+
 
 def score_all_pieces(pieces: list[dict]) -> pd.DataFrame:
     rows = []

@@ -66,7 +66,7 @@ from pianoplayer.models import AnnotateOptions, keypos_midi
 
 import infer_fingering
 from infer_fingering import HAND_MAP, annotate_hand_with_model
-from piece_difficulty import list_pig_pieces
+from piece_difficulty import list_all_pieces
 
 HAND_COLORS = {"right": "#3B82C4", "left": "#E08E45"}  # 跟 docs/skill 慣用的柔和對比色一致
 HAND_LABELS = {"right": "右手", "left": "左手"}
@@ -77,10 +77,10 @@ def resolve_piece_input(piece_id: int | None, input_path: str | None) -> str:
         return input_path
     if piece_id is None:
         raise SystemExit("需要指定 --input 或 --piece-id 其中一個。")
-    pieces = list_pig_pieces()
+    pieces = list_all_pieces()
     match = next((p for p in pieces if p["piece_id"] == piece_id), None)
     if match is None:
-        raise SystemExit(f"piece_id={piece_id} 不在 PIG 150 首曲子清單裡。")
+        raise SystemExit(f"piece_id={piece_id} 不在曲庫清單裡（piece_tiers.csv）。")
     return match["file_path"]
 
 

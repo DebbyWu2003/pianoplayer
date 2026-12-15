@@ -76,7 +76,7 @@ from pipeline import analyze
 from performance_alignment import _align_by_pitch  # 原本定義在這裡，Phase A5 為了
 # 避免循環 import（pipeline → performance_alignment → learning_gate → pipeline）
 # 搬到 performance_alignment.py，這裡改成反過來 import，呼叫端不用改。
-from piece_difficulty import list_pig_pieces
+from piece_difficulty import list_all_pieces, piece_output_name
 
 PASS_THRESHOLD_MATCH_RATE = 0.5
 NOTE_ACCURACY_PASS_THRESHOLD = 80.0  # 決策 D2：指法符合率過了之外，另外加「音符正確率
@@ -97,11 +97,11 @@ def _piece_output_name(piece_id: int) -> str | None:
     """跟 `transcribe_notes.transcribe_pig_piece()` 同一套檔名規則，用來
     找到它存的那份固定指法參考檔——兩邊用同一個規則才會對到同一份檔案。
     """
-    pieces = list_pig_pieces()
+    pieces = list_all_pieces()
     match = next((p for p in pieces if p["piece_id"] == piece_id), None)
     if match is None:
         return None
-    return f"{match['piece_id']}_{match['composer']}_{match['title']}".replace(" ", "_")
+    return piece_output_name(match["piece_id"], match["composer"], match["title"])
 
 
 def load_or_generate_reference_fingering(piece_id: int, reference_dir: str = REFERENCE_DIR) -> dict | None:
