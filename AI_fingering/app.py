@@ -44,6 +44,7 @@ from keyboard_auto_detect import detect_keyboard_corners
 from pianovam_finger_prototype import corners_from_meta
 from pig_pipeline import HAND_SIZE_FACTORS
 from pipeline import analyze
+from theme import APP_CSS, APP_THEME
 from visualize_key_grid import draw_key_grid_overlay
 
 TARGET_EMOTION_CHOICES = ("不指定",) + EMOTION_LABELS_ZH  # Phase B5：③ 分析設定頁下拉選單用
@@ -675,85 +676,12 @@ def run_analysis(
     )
 
 
-# 2026-12-15 改版（第三輪，定案）。使用者指名喜歡計畫書圖十～圖十二（表現
-# 儀表板／練習歷程的畫面規劃示意圖）那種風格：淺灰色底、白色面板＋細邊框、
-# 藍色當主色、橘色當標註／強調色（圖裡的編號圓標、優先練習段落、本次數據線
-# 都是橘色）。原本還原了圖裡 macOS 風格的三色視窗列，使用者看過後決定拿掉，
-# 其餘保留。不是借用計畫書的「整份文件」風格（第一輪）也不是「更可愛」
-# （第二輪）。
-_DASH_BLUE = gr.themes.Color(
-    c50="#EEF4FB", c100="#DCE9F7", c200="#B9D3EF", c300="#8FB8E3",
-    c400="#5F97D2", c500="#3B7CC2", c600="#2D63A0", c700="#234C7C",
-    c800="#1A3A5E", c900="#132B45", c950="#0D1E30",
-)
-_DASH_ORANGE = gr.themes.Color(
-    c50="#FDF2E9", c100="#FBE3CC", c200="#F6C699", c300="#F0A666",
-    c400="#E8833A", c500="#D96E20", c600="#B25718", c700="#8A4312",
-    c800="#62300D", c900="#402008", c950="#271405",
-)
-
-APP_THEME = gr.themes.Default(
-    primary_hue=_DASH_BLUE,
-    secondary_hue=_DASH_ORANGE,
-    neutral_hue=gr.themes.colors.slate,
-    font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
-).set(
-    button_large_radius="8px",
-    button_small_radius="6px",
-    block_radius="14px",
-    block_shadow="0 2px 8px rgba(20,40,70,0.08)",
-    block_border_width="1px",
-    body_background_fill="#EEF0F3",
-    body_background_fill_dark="#EEF0F3",
-)
-
-APP_CSS = """
-.gradio-container {
-    background: #EEF0F3 !important;
-}
-h1, h2, h3 {
-    color: #234C7C !important;
-    font-weight: 700 !important;
-}
-/* 2026-12-15：使用者看過三色點（還原圖十一／十二的視窗列）後決定拿掉，
-   其餘（淺灰底、白面板、藍＋橘配色、表格樣式）維持。
-   ⚠️ Gradio 把 elem_classes 同時套到外層跟內層兩層 div（同一個 Group 渲染出
-   巢狀的兩個 .step-card），直接用 `.step-card` 選會套兩次、卡片疊卡片。用
-   `:not(.step-card *)` 只選「不是任何 .step-card 的子孫」的那層（也就是最
-   外層那一層），內層那個維持 Gradio 預設、不額外加樣式。 */
-.step-card:not(.step-card *) {
-    background: white !important;
-    border: 1px solid #DCE0E6 !important;
-    border-radius: 14px !important;
-    padding: 18px !important;
-    margin-bottom: 14px !important;
-    box-shadow: 0 2px 8px rgba(20,40,70,0.08) !important;
-}
-/* 表格比照圖裡的資料表：細格線＋淺藍表頭，深藍文字。 */
-table, [role="grid"] {
-    border-collapse: collapse !important;
-    border-radius: 10px !important;
-    overflow: hidden !important;
-}
-table thead th, [role="grid"] [role="columnheader"] {
-    background: #DCE9F7 !important;
-    color: #234C7C !important;
-    font-weight: 700 !important;
-}
-table td, table th, [role="grid"] [role="gridcell"] {
-    border: 1px solid #E3E7EC !important;
-}
-/* 分頁標籤只當「目前在第幾頁」的指示燈，不給使用者直接點擊跳頁——只能用
-   頁面裡的「上一步／下一步」按鈕導覽。故意只用 CSS 擋點擊（不是用 Gradio
-   TabItem 的 interactive=False），因為 interactive=False 連「上一步／下一步」
-   按鈕觸發的 gr.Tabs(selected=...) 程式化跳頁也一起擋掉了（實測發現：按
-   下一步沒反應，點完影片卡在第一頁進不去鍵盤校正），CSS 的 pointer-events
-   只擋瀏覽器滑鼠事件，不影響 Gradio 自己的狀態更新，兩者不能用同一招。 */
-.tab-nav button, [role="tablist"] button {
-    pointer-events: none !important;
-    cursor: default !important;
-}
-"""
+# 2026-12-16 改版（第四輪）。使用者提供「前端介面修改範本」三張圖（風格規格／
+# 指法小教練上傳頁／循序漸進學習選曲頁），要求照那個「可愛風」改版：天空藍＋
+# 薄荷綠＋奶油黃、粉圓體 Huninn 標題、全圓按鈕配軟糖陰影、32px 圓角卡片。
+# 只改樣式，解鎖／過關判定邏輯完全沒動。主題/樣式移到 `theme.py`（兩個 app
+# 共用同一份，import 已經搬到檔案開頭）。前一輪（圖十～圖十二儀表板風）的
+# 設計記錄留在 git 歷史裡，不在這裡重複。
 
 
 def validate_page1(video_path, midi_path):
@@ -789,8 +717,8 @@ def build_app() -> gr.Blocks:
             with gr.TabItem("① 上傳影片與 MIDI", id=0):
                 with gr.Group(elem_classes="step-card"):
                     with gr.Row():
-                        video_input = gr.Video(label="📹 上傳影片")
-                        midi_input = gr.File(label="🎵 上傳 MIDI 檔", file_types=[".mid", ".midi"])
+                        video_input = gr.Video(label="📹 上傳影片", elem_classes="upload-video")
+                        midi_input = gr.File(label="🎵 上傳 MIDI 檔", file_types=[".mid", ".midi"], elem_classes="upload-midi")
                 page1_warning = gr.Markdown()
                 next_btn_1 = gr.Button("下一步：鍵盤校正 →", variant="primary")
 

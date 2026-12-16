@@ -77,6 +77,8 @@ HISTORY_COLUMNS = [
     "#", "時間", "結果", "指法符合率", "聲音總分", "正確性", "節奏", "力度", "奏法",
     "目標情緒", "情緒一致程度", "激動曲線跟隨度",
 ]
+# 「依弱點建議練習」卡片裡小標籤用的行內樣式（純顯示，見 _weakness_card）。
+_PROGRESS_PILL = "display:inline-block;padding:3px 12px;border-radius:999px;font-weight:700;font-size:13px;"
 
 
 def load_tiers() -> pd.DataFrame:
@@ -177,22 +179,45 @@ def describe_emotion_result(emotion: dict | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _weakness_card(bg: str, border: str, body_html: str) -> str:
+    """統一的卡片外框（奶油黃＝有推薦，淺藍＝還沒有推薦可以顯示），
+    純粹是顯示用的 HTML 字串，不影響任何判斷邏輯。"""
+    return (
+        f'<div class="weakness-card" style="background:{bg};border-left:6px solid {border};">'
+        f"{body_html}</div>"
+    )
+
+
 def describe_weakness_recommendation(tiers_df: pd.DataFrame, state: dict) -> str:
-    """4-3「依弱點安排下一首練習曲」的推薦文字。純粹是額外提示，不影響既有的
-    線性解鎖／過關判定——候選範圍本身就限定在已解鎖、還沒過關的曲子裡
-    （`weakness_selection.candidate_pool()`），不會因為被推薦就提早解鎖任何曲子。
-    """
+    """4-3「依弱點安排下一首練習曲」的推薦卡片（HTML，給 `gr.HTML()` 用）。
+    純粹是額外提示，不影響既有的線性解鎖／過關判定——候選範圍本身就限定在
+    已解鎖、還沒過關的曲子裡（`weakness_selection.candidate_pool()`），不會
+    因為被推薦就提早解鎖任何曲子。"""
     n_attempts = len(state.get("attempts", []))
     if n_attempts < MIN_SAMPLES_PER_DIMENSION:
-        return (
-            f"💡 再多練習幾次（目前 {n_attempts} 次），系統會依你的弱點推薦下一首練習曲。"
+        return _weakness_card(
+            "#E2F2FD", "#8ECDF5",
+            f'<div style="color:#2D63A0;font-weight:700;">💡 再多練習幾次（目前 {n_attempts} 次）</div>'
+            '<div style="color:#6B6080;margin-top:6px;">系統會依你的弱點推薦下一首練習曲。</div>',
         )
     rec = recommend_by_weakness(tiers_df, state)
     if rec is None:
-        return "💡 目前沒有符合推薦條件的曲子（可能已解鎖的曲子都練完了，或弱點還不夠明顯）。"
-    return (
-        f"💡 **依弱點建議練習**：[{rec['piece_id']}] {rec['composer']} - {rec['title']}"
-        f"（最近「{rec['dimension_label']}」偏弱）\n{rec['reason']}"
+        return _weakness_card(
+            "#E2F2FD", "#8ECDF5",
+            '<div style="color:#2D63A0;font-weight:700;">💡 目前沒有符合推薦條件的曲子</div>'
+            '<div style="color:#6B6080;margin-top:6px;">可能已解鎖的曲子都練完了，或弱點還不夠明顯。</div>',
+        )
+    return _weakness_card(
+        "#FFF6DC", "#FFD84D",
+        '<div style="color:#8A6D00;font-weight:700;font-size:15px;">💡 依弱點建議練習</div>'
+        f'<div style="color:#3D3350;font-weight:700;font-size:22px;margin-top:4px;">'
+        f"{rec['composer']} — {rec['title']}</div>"
+        '<div style="margin-top:8px;">'
+        f'<span style="{_PROGRESS_PILL}background:#EDEFF3;color:#6B6080;">#{rec["piece_id"]}</span> '
+        f'<span style="{_PROGRESS_PILL}background:#E2F2FD;color:#2D63A0;">最近「{rec["dimension_label"]}」偏弱</span>'
+        "</div>"
+        f'<div style="color:#6B6080;margin-top:10px;">{rec["reason"]}</div>'
+        '<div style="color:#8A6D00;margin-top:12px;">👆 到下面的清單點選這首就能開始練習。</div>'
     )
 
 
@@ -309,9 +334,16 @@ def build_app() -> gr.Blocks:
 
         with gr.Tabs() as tabs:
             with gr.TabItem("① 選曲", id=0):
-                progress_md = gr.Markdown()
-                weakness_md = gr.Markdown()
-                piece_table = gr.Dataframe(interactive=False)
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        with gr.Group(elem_classes="step-card"):
+                            progress_md = gr.Markdown()
+                    with gr.Column(scale=2):
+                        weakness_md = gr.HTML()
+                piece_table = gr.Dataframe(
+                    interactive=False,
+                    datatype=["number", "str", "str", "str", "str", "html"],
+                )
                 with gr.Group(elem_classes="step-card"):
                     selected_info = gr.Markdown("👆 點表格裡任何一首已解鎖的曲子，看練習畫面。")
                     with gr.Row():
@@ -327,8 +359,8 @@ def build_app() -> gr.Blocks:
             with gr.TabItem("② 上傳與測驗", id=1):
                 with gr.Group(elem_classes="step-card"):
                     with gr.Row():
-                        video_input = gr.Video(label="📹 上傳影片")
-                        midi_input = gr.File(label="🎵 上傳 MIDI 檔", file_types=[".mid", ".midi"])
+                        video_input = gr.Video(label="📹 上傳影片", elem_classes="upload-video")
+                        midi_input = gr.File(label="🎵 上傳 MIDI 檔", file_types=[".mid", ".midi"], elem_classes="upload-midi")
                 with gr.Group(elem_classes="step-card"):
                     gr.Markdown("### 📍 鍵盤校正：依序點擊「左上→右上→右下→左下」四個角（會先自動偵測，不準再點擊微調）")
                     with gr.Row():

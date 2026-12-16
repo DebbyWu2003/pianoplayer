@@ -29,9 +29,16 @@ import pandas as pd
 
 PROGRESS_FILE = os.path.join(os.path.dirname(__file__), "learning_progress.json")
 
-STATUS_PASSED = "✅ 已過關"
-STATUS_UNLOCKED = "🔓 可以練習"
-STATUS_LOCKED = "🔒 鎖定"
+# 2026-12-16：文字內容不變，外面包一層行內樣式的徽章（照「前端介面修改範本」
+# 的可愛風格：可以練習／已過關用薄荷綠、鎖定用中性灰）。這三個常數的「值」改了，
+# 但只是換包裝——`piece_status()` 的判斷邏輯（誰該回傳哪一個常數）一行沒動，
+# `learning_app.py` 裡跟它們做 `==` 比對的地方（`on_piece_select`）比的是同一個
+# 常數，不受影響。用行內 style 不用 CSS class，保證不管顯示在表格（Dataframe
+# 的 html datatype）還是 Markdown 文字裡都長一樣，不用依賴外部樣式表有沒有套到。
+_PILL = 'display:inline-block;padding:4px 14px;border-radius:999px;font-weight:700;font-size:14px;white-space:nowrap;'
+STATUS_PASSED = f'<span style="{_PILL}background:#DDF4EC;color:#1F8566;">✅ 已過關</span>'
+STATUS_UNLOCKED = f'<span style="{_PILL}background:#DDF4EC;color:#1F8566;">🔓 可以練習</span>'
+STATUS_LOCKED = f'<span style="{_PILL}background:#EDEFF3;color:#6B6080;">🔒 鎖定</span>'
 
 
 def _default_state() -> dict:
