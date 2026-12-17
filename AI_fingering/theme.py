@@ -62,6 +62,16 @@ APP_THEME = gr.themes.Soft(
     body_text_color_dark=COLOR_INK,
     block_background_fill=COLOR_CARD,
     block_background_fill_dark=COLOR_CARD,
+    # Soft 主題的 Row／Group 預設用 panel_background_fill（跟 block_background_fill
+    # 是兩個不同的 token），沒蓋掉的話會是偏灰藍的中性色——2026-12-17 發現：
+    # `.step-card` 內層那個 Gradio 自動重複渲染出來的 div（見下面 `:not()` 選擇器
+    # 的註解）就是吃這個值，沒蓋白色時，卡片內部空隙會透出一塊灰色。
+    panel_background_fill=COLOR_CARD,
+    panel_background_fill_dark=COLOR_CARD,
+    background_fill_primary=COLOR_CARD,
+    background_fill_primary_dark=COLOR_CARD,
+    background_fill_secondary=COLOR_CARD,
+    background_fill_secondary_dark=COLOR_CARD,
     block_radius="28px",
     block_border_width="0px",
     block_shadow="0 10px 26px rgba(61,51,80,0.08)",
@@ -125,14 +135,37 @@ h1, h2, h3 {
 /* ---- 卡片：32px 圓角、白底、沒有實線邊框，靠陰影分層（範本「圓角與陰影」一節） ----
    Gradio 把 elem_classes 同時套到外層跟內層兩層 div（同一個 Group 渲染出巢狀的
    兩個 .step-card），直接用 `.step-card` 選會套兩次、卡片疊卡片。用
-   `:not(.step-card *)` 只選最外層那一層，內層維持 Gradio 預設、不疊加樣式。 */
+   `:not(.step-card *)` 只選最外層那一層當真正的卡片外框。
+   卡片內部（不管哪一層、哪個子元件）的背景統一蓋成白色：Gradio 的 Markdown／Row
+   之類區塊預設背景不是純白（是 neutral 色階的 c200，實測 #E2E8F0），裡面的留白
+   縫隙會透出一塊灰色——不逐一猜是哪個元件在吃這個色，直接整張卡片內部都蓋白。
+   上傳區自己的淡藍／淡綠色（`.upload-video`／`.upload-midi`）、Radio／Checkbox
+   選中狀態（`.selected`，例如切分預覽的膠囊切換）選擇器層級比這裡高或者有
+   `:not(.selected)` 排除，不會被蓋掉——2026-12-17 發現：沒排除 `.selected` 時，
+   選中的膠囊會被這條規則蓋成白底，配上主題原本給選中狀態的白字，變成
+   「白字疊白底」整個看不見。
+   同一天又發現第二個案例：步驟 4 自己用 `gr.HTML()` 畫的卡片（建議卡、數字卡、
+   總結卡圓環說明…）全部塞在 `.prose`（Gradio 幫 Markdown／HTML 元件的「渲染後
+   內容」包的那層 class）裡面，也被這條規則一起蓋成白底——例如建議卡左上角
+   的編號圓圈，底色被蓋白、配上原本的白字，一樣變成看不到。`.prose` 底下是
+   我們自己寫的 HTML，不是 Gradio 生出來、會透出灰色的那層，所以额外排除
+   `.prose` 整層，兩種情況都不會再互相打架。 */
 .step-card:not(.step-card *) {
-    background: #FFFFFF !important;
     border: none !important;
     border-radius: 32px !important;
-    padding: 24px !important;
+    padding: 30px !important;
     margin-bottom: 16px !important;
     box-shadow: 0 10px 26px rgba(61,51,80,0.08) !important;
+}
+.step-card, .step-card *:not(.selected):not(.selected *):not(.prose):not(.prose *) {
+    background-color: #FFFFFF !important;
+    background-image: none !important;
+}
+.step-card .step-card {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
 }
 
 /* ---- 上傳區：虛線圓角拖放區，影片用天空藍、MIDI 用薄荷綠（範本實作提示第 2 點） ----
@@ -153,9 +186,84 @@ h1, h2, h3 {
 .upload-midi .upload-container .wrap {
     border-radius: 24px !important;
     width: 100% !important;
-    height: 130px !important;
-    min-height: 130px !important;
+    height: 300px !important;
+    min-height: 300px !important;
 }
+/* 上傳完檔案後，MIDI 檔名／大小那一列下面還有一條 Gradio 原生的灰色空白長條
+   （`.upload-container` 旁邊的留白列，原本用來放其他按鈕，這裡沒用到）。
+   改成跟上面淡綠色拖放框同一色調，不要是突兀的灰色。 */
+.upload-midi > div > div:last-child {
+    background: #F3FBF8 !important;
+}
+
+/* ---- 提示條：黃色警告／綠色成功／藍色一般提示，三種語氣共用同一個底座 ---- */
+.notice {
+    border-radius: 18px;
+    padding: 16px 22px;
+    margin-bottom: 14px;
+    font-size: 15px;
+    line-height: 1.6;
+}
+.notice .notice-title { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+.notice.notice-warning { background: #FFF6DC; color: #8A6D00; }
+.notice.notice-warning .notice-title { color: #8A6D00; }
+.notice.notice-success { background: #DDF4EC; color: #0B3A2C; }
+.notice.notice-success .notice-title { color: #0B3A2C; }
+.notice.notice-info { background: #E2F2FD; color: #234C7C; }
+.notice.notice-info .notice-title { color: #234C7C; }
+
+/* ---- 純文字區塊：不要是卡片 ----
+   2026-12-17 使用者回報：步驟 3 最上面那句標題的頭幾個字被「圓弧狀的東西」
+   切到——原因是 `APP_THEME` 把 `block_radius`／`block_shadow` 設成全站預設，
+   任何沒包在 `.step-card` 裡的裸元件（例如直接放在分頁裡的標題文字）都會
+   自動長出一個圓角陰影的白色卡片外框，預設留白不夠多，28px 的圓角會蓋到
+   文字開頭。這裡把這種「純文字、不要卡片外框」的元件整個蓋掉：背景、陰影、
+   圓角、留白全部歸零，看起來就是貼在頁面底色上的純文字/純提示內容。 */
+.bare-block, .bare-block > .block {
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+}
+
+/* ---- 步驟 2：確認鍵盤位置——角點狀態卡、偵測品質卡、切分預覽占位框 ---- */
+.corner-card-title, .quality-title { font-weight: 700; color: #3D3350; font-size: 17px; margin-bottom: 12px; }
+.corner-check-list { margin: 0; padding-left: 22px; }
+.corner-check-list li { margin-bottom: 8px; color: #3D3350; }
+.corner-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.corner-cell {
+    border-radius: 14px;
+    padding: 10px 14px;
+    font-weight: 600;
+    text-align: center;
+    border: 2px solid transparent;
+}
+.corner-cell.corner-done { background: #DDF4EC; color: #17684F; }
+.corner-cell.corner-next { background: #E2F2FD; color: #234C7C; border-color: #8ECDF5; }
+.corner-cell.corner-todo { background: #F3F4F6; color: #8291A0; }
+.corner-hint, .quality-hint { color: #6B6080; font-size: 14px; margin-top: 6px; }
+
+.quality-row { display: flex; justify-content: space-between; font-size: 15px; color: #3D3350; margin-top: 10px; }
+.quality-row b { color: #234C7C; }
+.quality-bar-track { background: #EDEFF3; border-radius: 999px; height: 10px; overflow: hidden; margin-top: 6px; }
+.quality-bar-fill { background: #8ECDF5; height: 100%; border-radius: 999px; }
+.quality-fallback { color: #6B6080; margin-top: 8px; }
+
+.key-grid-placeholder {
+    border: 2px dashed #CDE7FA;
+    border-radius: 24px;
+    padding: 56px 24px;
+    text-align: center;
+    color: #6B6080;
+}
+.key-grid-placeholder .placeholder-icon { font-size: 32px; display: block; margin-bottom: 10px; }
+.key-grid-placeholder .placeholder-title { font-weight: 700; color: #3D3350; font-size: 17px; display: block; margin-bottom: 6px; }
 
 /* ---- 表格：圓角、淺藍表頭、葡萄墨文字（範本第 3 點：影片相關用天空藍） ---- */
 table, [role="grid"] {
@@ -192,6 +300,16 @@ table td, table th, [role="grid"] [role="gridcell"] {
     border-color: #8ECDF5 !important;
     color: #234C7C !important;
 }
+/* 2026-12-17：已完成的分頁顯示綠色勾勾。流程本身是嚴格依序往前走（不能跳頁），
+   所以「完成了」= 「排在目前選到的分頁前面」，純 CSS 就能判斷，不用額外存狀態：
+   :has() 挑出「後面兄弟裡有被選到的分頁」的那些分頁，也就是目前分頁之前的全部。 */
+[role="tab"]:has(~ [role="tab"][aria-selected="true"]) {
+    border-color: #1F8566 !important;
+    color: #17684F !important;
+}
+[role="tab"]:has(~ [role="tab"][aria-selected="true"])::before {
+    content: "✓ ";
+}
 /* 分頁標籤只當「目前在第幾步」的指示燈，不能直接點擊跳頁——導覽只能用頁面裡的
    「上一步／下一步」按鈕（原本就是這樣設計，這裡純粹沿用、只改外觀）。 */
 .tab-nav button, [role="tablist"] button {
@@ -210,10 +328,162 @@ table td, table th, [role="grid"] [role="gridcell"] {
     white-space: nowrap;
 }
 
+/* ---- 頁首右上角的膠囊連結（例如「前往循序漸進學習系統」） ---- */
+.pill-link-wrap { display: flex; justify-content: flex-end; }
+.pill-link {
+    display: inline-block;
+    padding: 10px 20px;
+    border-radius: 999px;
+    border: 2px solid #8ECDF5;
+    color: #2D63A0 !important;
+    font-weight: 700;
+    text-decoration: none !important;
+    background: #FFFFFF;
+}
+.pill-link:hover { background: #E2F2FD; }
+
 /* ---- 依弱點建議練習：獨立的奶油黃卡片（範本第 4 點） ---- */
 .weakness-card {
     border-radius: 28px;
     padding: 24px 28px;
     box-shadow: 0 10px 26px rgba(61,51,80,0.08);
 }
+
+/* ---- 步驟 3：分析設定——手掌大小 4×2 卡片按鈕、情緒橫排膠囊 ---- */
+.hand-size-radio .wrap {
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+}
+.hand-size-radio label {
+    border: 2px solid #DCE0E6;
+    border-radius: 16px;
+    padding: 14px 10px;
+    text-align: center;
+    background: #FFFFFF;
+}
+.hand-size-radio label span {
+    white-space: pre-line;
+    line-height: 1.5;
+    font-weight: 600;
+    color: #3D3350;
+}
+.hand-size-radio label.selected {
+    border-color: #8ECDF5;
+    background: #E2F2FD;
+}
+
+.pill-radio .wrap { display: flex !important; flex-wrap: wrap; gap: 10px; }
+.pill-radio label {
+    border: 2px solid #DCE0E6;
+    border-radius: 999px;
+    padding: 8px 20px;
+    background: #FFFFFF;
+    color: #3D3350;
+}
+.pill-radio label.selected {
+    border-color: #8ECDF5;
+    background: #8ECDF5;
+}
+.pill-radio label.selected span { color: #234C7C !important; }
+
+/* 卡片／膠囊本身的底色跟框線就是選取狀態，不需要再額外畫一顆原生圓點 */
+.hand-size-radio input[type="radio"], .pill-radio input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+/* ---- 步驟 4：總結卡 ---- */
+.summary-card { display: flex; gap: 32px; align-items: center; justify-content: space-between; }
+.summary-left { flex: 1; min-width: 0; }
+.summary-eyebrow {
+    display: inline-block;
+    background: #DDF4EC; color: #17684F;
+    font-size: 14px; font-weight: 700;
+    padding: 4px 14px; border-radius: 999px;
+    margin-bottom: 12px;
+}
+.summary-headline { font-size: 32px; font-weight: 700; color: #1A3A5E; line-height: 1.3; margin-bottom: 10px; }
+.summary-sub { font-size: 17px; color: #52606D; }
+.summary-next { font-size: 17px; color: #1A3A5E; font-weight: 600; margin-top: 10px; }
+.summary-ring-wrap { flex: none; display: flex; flex-direction: column; align-items: center; width: 180px; }
+.summary-ring-pct { font-size: 22px; font-weight: 700; color: #1A3A5E; margin-top: 8px; }
+.summary-ring-label { font-size: 14px; color: #52606D; margin-top: 2px; }
+.summary-ring-sub { font-size: 13px; color: #8291A0; text-align: center; margin-top: 4px; }
+
+/* ---- 步驟 4：三（四）張小數字卡 ---- */
+.stat-row { display: flex; gap: 20px; margin-top: 18px; }
+.stat-card {
+    flex: 1; background: #F8FAFC; border: 1px solid #E3E7EC; border-radius: 18px;
+    padding: 20px 22px;
+}
+.stat-title { font-size: 15px; color: #52606D; margin-bottom: 8px; }
+.stat-value { font-size: 24px; font-weight: 700; color: #1A3A5E; }
+.stat-sub { font-size: 14px; color: #8291A0; margin-top: 6px; }
+
+/* ---- 步驟 4：建議卡 ---- */
+.advice-card {
+    border-radius: 18px;
+    padding: 20px 22px;
+    margin-bottom: 14px;
+}
+.advice-card.card-cream { background: #FFF6DC; }
+.advice-card.card-white { background: #FFFFFF; border: 1px solid #E3E7EC; }
+.advice-card.card-mint { background: #DDF4EC; }
+.advice-card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.advice-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 999px;
+    background: #1A3A5E; color: white; font-weight: 700; font-size: 14px; flex: none;
+}
+.advice-cat {
+    font-size: 13px; font-weight: 700; color: #234C7C;
+    background: #E2F2FD; padding: 3px 12px; border-radius: 999px;
+}
+.advice-title { font-size: 19px; font-weight: 700; color: #1A3A5E; margin-bottom: 6px; }
+.advice-body { font-size: 16px; color: #52606D; line-height: 1.6; }
+.advice-more-item { font-size: 15px; color: #52606D; margin-bottom: 10px; line-height: 1.6; }
+
+/* 隱藏按鈕偽裝成「跳到時間點」文字連結 */
+.link-btn, .link-btn.block {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #2D63A0 !important;
+    text-decoration: underline;
+    font-weight: 600 !important;
+    padding: 4px 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+}
+
+/* ---- 步驟 4：先練這幾個地方——卡片清單 Radio ---- */
+.practice-radio .wrap { display: flex !important; flex-direction: column; gap: 10px; }
+.practice-radio label {
+    border: 2px solid #E3E7EC;
+    border-radius: 16px;
+    padding: 12px 16px;
+    background: #FFFFFF;
+}
+.practice-radio label span { white-space: pre-line; line-height: 1.6; color: #3D3350; }
+.practice-radio label.selected { border-color: #8ECDF5; background: #E2F2FD; }
+
+/* ---- 步驟 4：聲音表現圓角進度條 ---- */
+.sound-bar-row { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.sound-bar-label { width: 60px; flex: none; font-size: 15px; color: #3D3350; font-weight: 600; }
+.sound-bar-track { flex: 1; background: #EDEFF3; border-radius: 999px; height: 14px; overflow: hidden; }
+.sound-bar-fill { background: #8ECDF5; height: 100%; border-radius: 999px; }
+.sound-bar-empty {
+    background: repeating-linear-gradient(45deg, #EDEFF3, #EDEFF3 6px, #E3E7EC 6px, #E3E7EC 12px);
+}
+.sound-bar-value { width: 70px; flex: none; text-align: right; font-size: 14px; color: #52606D; }
+.sound-bar-value.sound-bar-na { color: #8291A0; }
+.sound-bar-hint { font-size: 14px; color: #8291A0; margin-top: 4px; }
+
+/* ---- 步驟 4：沒有可比對資料 ---- */
+.no-data-card { text-align: center; padding: 24px 12px; }
+.no-data-title { font-size: 20px; font-weight: 700; color: #1A3A5E; margin-bottom: 14px; }
+.no-data-body { font-size: 16px; color: #52606D; line-height: 1.8; text-align: left; display: inline-block; }
 """
