@@ -632,10 +632,21 @@ SOUND_METHODOLOGY_NOTE = (
 )
 
 
-def render_sound_bars(sound: dict | None) -> str:
+SOUND_BAR_HINT_NO_REFERENCE = (
+    "正確性、節奏需要一份練習參考才能評分，從「循序漸進學習」選曲練習就會有。"
+)
+
+
+def render_sound_bars(sound: dict | None, hint: str = SOUND_BAR_HINT_NO_REFERENCE) -> str:
     """步驟 4「聲音表現」卡片：力度/正確性/節奏/奏法四個圓角進度條（`gr.HTML`）。
     分數讀 `sound["sub"]`（`sound_metrics.py` 已經算好的值），這支函式只負責
     畫成長條圖，不重新計算任何分數。`None` 畫成灰色斜紋空條＋「資料不足」。
+
+    `hint`（2026-12-17 新增參數，純顯示文字，不影響任何分數）：底下那行說明
+    文字——這個頁面（`app.py`）沒有綁定特定曲子，正確性/節奏常常是「資料
+    不足」，所以預設提示去「循序漸進學習」選曲練習；但 `learning_app.py`
+    是「循序漸進學習」自己，一定有練習譜可以當參考，直接沿用這句提示會
+    變成自我指涉的廢話，所以讓呼叫端可以換一句（或傳空字串整行不顯示）。
     """
     if not sound:
         return ""
@@ -655,21 +666,24 @@ def render_sound_bars(sound: dict | None) -> str:
                 f'<div class="sound-bar-track"><div class="sound-bar-fill" style="width:{pct}%"></div></div>'
                 f'<span class="sound-bar-value">{score:.0f} 分</span></div>'
             )
-    return (
-        f'<div>{"".join(rows)}</div>'
-        '<div class="sound-bar-hint">正確性、節奏需要一份練習參考才能評分，從「循序漸進學習」'
-        "選曲練習就會有。</div>"
-    )
+    hint_html = f'<div class="sound-bar-hint">{hint}</div>' if hint else ""
+    return f'<div>{"".join(rows)}</div>{hint_html}'
 
 
-def describe_emotion_analysis(emotion: dict | None) -> str:
+def describe_emotion_analysis(emotion: dict | None, has_reference: bool = False) -> str:
     """把 `pipeline.analyze(sound_analysis=True, target_emotion=...)` 回傳的
     `emotion`（Phase B1~B3/B5）換成使用者看得懂的說明。`target_emotion="不指定"`
     時只看 arousal 曲線跟隨度（§5 Phase B3 設計：這是「不指定」模式的主分數）。
 
     2026-12-17 改版：拿掉標題/emoji（結論移到 `_emotion_label()`，給外層
     `gr.Accordion` 當標題）、拿掉巢狀 `<details>`（外層已經是摺疊區）。
-    """
+
+    `has_reference`（同一天新增參數，純顯示文字，不影響任何分數）：`app.py`
+    這個頁面沒有綁定特定曲子，所以 arousal 跟隨度常常是「資料不足」，原文案
+    直接寫「這個頁面沒有綁定練習參考」；但 `learning_app.py` 選了某首曲子時
+    「一定」有練習譜當目標曲線，這時「資料不足」的真正原因是片段數太少，
+    不是沒有參考——照搬原文案會講錯原因，所以讓呼叫端用這個旗標切換成
+    正確的說法。"""
     if not emotion:
         return ""
     target = emotion.get("target_emotion") or "不指定"
@@ -686,19 +700,30 @@ def describe_emotion_analysis(emotion: dict | None) -> str:
             else f"跟「{target}」的一致程度：資料不足，無法評分"
         )
     arousal_score = arousal.get("score_0_100")
-    lines.append(
-        f"激動程度曲線跟隨度（參考用）：{arousal_score:.0f}/100" if arousal_score is not None
-        else "激動程度曲線跟隨度：資料不足，無法評分——這個頁面沒有綁定練習參考，見下方說明"
-    )
+    if arousal_score is not None:
+        arousal_line = f"激動程度曲線跟隨度（參考用）：{arousal_score:.0f}/100"
+    elif has_reference:
+        arousal_line = "激動程度曲線跟隨度：這次偵測到的片段數太少，無法評分"
+    else:
+        arousal_line = "激動程度曲線跟隨度：資料不足，無法評分——這個頁面沒有綁定練習參考，見下方說明"
+    lines.append(arousal_line)
     advice = emotion.get("advice_zh") or []
     if advice:
         lines.append("建議：\n" + "\n".join(f"- {a}" for a in advice))
-    lines.append(
-        "激動程度曲線跟隨度需要一份目標曲線（樂譜或練習參考），這個頁面沒有綁定某首曲子的"
-        "練習譜，所以這一項常常是「資料不足」；選了目標情緒時，表情線索一致程度不需要參考，"
-        "照樣會評分。⚠️ 樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI 驗證），這個分數只能看"
-        "大方向，不代表精確的對錯。細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。"
-    )
+    if has_reference:
+        lines.append(
+            "激動程度曲線跟隨度需要一份目標曲線，這首曲子的練習譜已經有了，「資料不足」通常是"
+            "這次彈奏偵測到的片段數太少；選了目標情緒時，表情線索一致程度不需要參考，照樣會評分。"
+            "⚠️ 樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI 驗證），這個分數只能看大方向，不代表"
+            "精確的對錯。細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。"
+        )
+    else:
+        lines.append(
+            "激動程度曲線跟隨度需要一份目標曲線（樂譜或練習參考），這個頁面沒有綁定某首曲子的"
+            "練習譜，所以這一項常常是「資料不足」；選了目標情緒時，表情線索一致程度不需要參考，"
+            "照樣會評分。⚠️ 樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI 驗證），這個分數只能看"
+            "大方向，不代表精確的對錯。細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。"
+        )
     return "\n\n".join(lines)
 
 

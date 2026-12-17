@@ -132,7 +132,15 @@ h1, h2, h3 {
     font-weight: 700 !important;
 }
 
-/* ---- 卡片：32px 圓角、白底、沒有實線邊框，靠陰影分層（範本「圓角與陰影」一節） ----
+/* ---- 卡片：20px 圓角、白底、沒有實線邊框，靠陰影分層（範本「圓角與陰影」一節） ----
+   2026-12-17 使用者兩次回報，分兩階段調小：
+   第一次：步驟 4「看結果」好幾張白卡疊在一起，內縮留白 30px 顯得偏大——
+   四個步驟共用同一套 `.step-card`，這裡調小是全站一起變，不是只改步驟 4
+   （單獨改步驟 4 會讓前三步跟第四步不一致）。
+   第二次：卡片左右直接貼齊版面寬度，看不到 `.gradio-container` 本身的灰藍色
+   背景（`COLOR_PAGE_BG`）——只調小內距、圓角還不夠，再加上左右 margin 讓
+   卡片本身變窄，四邊都露得出背景色。圓角跟著留白比例一起再收小一點，不是
+   留白變小、圓角沒跟著變而顯得頭重腳輕。 ----
    Gradio 把 elem_classes 同時套到外層跟內層兩層 div（同一個 Group 渲染出巢狀的
    兩個 .step-card），直接用 `.step-card` 選會套兩次、卡片疊卡片。用
    `:not(.step-card *)` 只選最外層那一層當真正的卡片外框。
@@ -152,9 +160,17 @@ h1, h2, h3 {
    `.prose` 整層，兩種情況都不會再互相打架。 */
 .step-card:not(.step-card *) {
     border: none !important;
-    border-radius: 32px !important;
-    padding: 30px !important;
-    margin-bottom: 16px !important;
+    border-radius: 20px !important;
+    padding: 18px !important;
+    /* 2026-12-17 使用者回報：卡片左右貼齊整個版面寬度，看不到背景的灰藍色——
+       加左右 margin 讓卡片比版面窄一點，四邊都露得出背景色，不是只有卡片
+       之間的上下縫隙看得到。
+       同一天第二次回報：每個分頁第一張卡片的「上面」沒有灰色，直接貼齊分頁
+       標籤列——原本只有 margin-bottom，最上面那張卡片沒有「前一張卡片的
+       margin-bottom」可以墊出空隙，才會貼齊。改成上下都留 14px（不是只靠
+       bottom），不管卡片前面是分頁標籤列、還是另一張卡片，上面都保證有
+       一樣的縫隙。 */
+    margin: 14px 28px !important;
     box-shadow: 0 10px 26px rgba(61,51,80,0.08) !important;
 }
 .step-card, .step-card *:not(.selected):not(.selected *):not(.prose):not(.prose *) {
@@ -315,6 +331,14 @@ table td, table th, [role="grid"] [role="gridcell"] {
 .tab-nav button, [role="tablist"] button {
     pointer-events: none !important;
     cursor: default !important;
+}
+/* 2026-12-17 使用者回報：①②③④ 藥丸下面那條分隔線貼著藥丸文字——這條線其實是
+   Gradio 原生 `.tab-container::after`（`[role="tablist"]` 本身那層）畫出來的，
+   固定在該元素框線的最下緣（`bottom: 0`），藥丸本身的 padding 讓文字很貼近那個
+   框線底部。往下挪開這條線本身（而不是加藥丸的 padding，藥丸外觀已經調好了），
+   讓線跟藥丸文字之間空出一點距離。 */
+[role="tablist"]::after {
+    bottom: -12px !important;
 }
 
 /* ---- 標籤／徽章（可以練習、還沒解鎖、推薦…）：見 learning_progress.py 的

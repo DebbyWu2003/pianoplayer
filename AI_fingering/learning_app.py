@@ -43,25 +43,44 @@ import pandas as pd
 from app import (
     APP_CSS,
     APP_THEME,
+    AUDIO_ALIGN_LOW_CONFIDENCE_THRESHOLD,
     CORNER_LABELS,
     HAND_SIZE_CHOICES,
+    HF_TO_CM,
     KEY_GRID_VIEW_CHOICES,
-    SOUND_SUB_LABELS_ZH,
     TARGET_EMOTION_CHOICES,
-    _progress_bar_line,
+    _audio_align_label,
+    _emotion_label,
+    _format_timestamp,
+    _key_grid_label,
+    _practice_radio_choices,
+    _ring_svg,
     _select_key_grid_view,
     _step2_corner_updates,
     _step2_results_view,
     _step2_results_visibility,
     auto_calibrate_and_preview,
+    build_practice_list,
+    describe_audio_align,
+    describe_emotion_analysis,
+    describe_key_grid_refine,
+    extract_frame_at,
+    jump_to_row,
     load_first_frame,
     load_frame_at,
+    nearest_hand_size_label,
+    notice_html,
     on_image_click,
     plot_arousal_curve,
     preview_key_grid,
+    render_advice_cards,
+    render_sound_bars,
+    render_stat_cards,
     reset_points,
 )
-from learning_gate import evaluate_attempt
+from advice_cards import build_advice_cards
+from fingering_sound_link import link_fingering_to_sound
+from learning_gate import NOTE_ACCURACY_PASS_THRESHOLD, PASS_THRESHOLD_MATCH_RATE, evaluate_attempt
 from learning_progress import (
     STATUS_LOCKED,
     attempt_record,
@@ -141,55 +160,100 @@ def build_history_table(piece_id: int | None, state: dict | None = None) -> pd.D
     return pd.DataFrame(rows[::-1], columns=HISTORY_COLUMNS)
 
 
-def describe_sound_result(sound: dict | None) -> str:
-    """測驗結果頁的聲音表現說明。跟 `app.py` 的版本不同：這裡一定有練習譜當參考，
-    所以正確性／節奏通常都算得出來；算不出來時是樣本太少。"""
-    if not sound:
-        return ""
-    overall = sound.get("overall")
-    overall_line = f"**總分：{overall:.0f}**" if overall is not None else "**總分：（資料不足，無法算總分）**"
-    sub_lines = "\n".join(
-        _progress_bar_line(label, (sound.get("sub") or {}).get(key)) for key, label in SOUND_SUB_LABELS_ZH.items()
+SUBMIT_ATTEMPT_OUTPUT_NAMES = [
+    "early_warning", "no_data_group", "results_group",
+    "no_data_card",
+    "low_confidence_banner",
+    "summary_card", "stat_cards",
+    "advice_cards", "advice_jump_btn_1", "advice_jump_btn_2", "advice_jump_btn_3",
+    "advice_jump_time_1", "advice_jump_time_2", "advice_jump_time_3",
+    "more_advice",
+    "practice_list_state", "practice_radio", "safe_count_note",
+    "preview_video", "preview_frame", "preview_caption",
+    "sound_bars",
+    "audio_align_accordion", "audio_align_body",
+    "key_grid_accordion", "key_grid_body",
+    "emotion_accordion", "emotion_body", "arousal_plot",
+    "score_methodology",
+    "piece_table", "history_table",
+]
+
+# 過關判定本身在 learning_gate.py（verdict 的字面意思見那邊 `evaluate_attempt()`
+# 的 docstring），這裡只是把 verdict 換成卡片標題用的短句——"insufficient_data"／
+# "no_data" 兩種不會走到這份卡片（見 submit_attempt() 裡的分流），所以沒放在這裡。
+VERDICT_HEADLINE_ZH = {
+    "pass": "過關了！",
+    "fail": "還沒到過關門檻，再練一次",
+    "fail_notes": "指法對了，音還要再準一點",
+}
+
+SOUND_BAR_HINT_LEARNING = (
+    "這首曲子的練習譜已經是正確性、節奏的參考基準——顯示「資料不足」通常是這次彈奏"
+    "偵測到的音符或轉移太少，不是沒有參考。"
+)
+
+LEARNING_SOUND_METHODOLOGY_NOTE = (
+    "正確性／節奏這裡都有這首曲子的練習譜當基準，照樣會評分；力度／奏法不需要參考基準，"
+    "一樣會評分。四項都要配對到足夠的音符／轉移才算得出分數，偵測到的太少時會顯示"
+    "「資料不足」。所有門檻都是起始值，還在用真實資料持續校準中，細節見 "
+    "`docs/audio_expression_scoring_plan_2026-10-29.md`。"
+)
+
+
+def render_learning_summary_card(result: dict) -> str:
+    """測驗結果頁最上面的總結卡。跟 `app.py` 的 `render_summary_card()` 不是
+    同一支——那支問的是「指法省不省力」，這裡問的是「有沒有過關」，標題／
+    下一步訊息都要換成過關判定的角度，不能直接套用。圓環圖沿用同一顆
+    `_ring_svg()` 畫，`match_rate`（0~1 比例）本來就跟 app.py「指法吻合度」
+    是同一份計算、同一個數字，只是這裡多了「及格門檻」的脈絡。"""
+    headline = VERDICT_HEADLINE_ZH.get(result["verdict"], result["verdict"])
+    match_rate = result.get("match_rate")
+
+    next_line = ""
+    if result["passed"]:
+        next_piece = result.get("next_piece")
+        if next_piece:
+            next_line = (
+                f"🎉 解鎖新曲目：[{next_piece['piece_id']}] {next_piece['composer']} - "
+                f"{next_piece['title']}（{next_piece['tier_label']}）"
+            )
+        else:
+            next_line = "🎉 已經是清單裡最後一首了，恭喜練完全部曲目！"
+    next_line_html = f'<div class="summary-next">{next_line}</div>' if next_line else ""
+
+    ring_pct = f"{match_rate:.1%}" if match_rate is not None else "—"
+    ring_sub = (
+        f"門檻 {PASS_THRESHOLD_MATCH_RATE:.0%}・每 10 個音約 {match_rate * 10:.0f} 個符合"
+        if match_rate is not None else "資料不足，無法換算百分比"
     )
-    advice = sound.get("advice_zh") or []
-    advice_lines = "\n".join(f"- {note}" for note in advice)
     return (
-        "#### 🔊 聲音表現\n"
-        f"{overall_line}\n\n```\n{sub_lines}\n```\n\n"
-        + (f"**最重要的建議：**\n{advice_lines}\n\n" if advice_lines else "")
-        + "> 過關只看指法符合率＋音符正確率；節奏、力度、奏法分數只當練習回饋。\n\n"
+        '<div class="summary-card">'
+        '<div class="summary-left">'
+        '<div class="summary-eyebrow">這次的結果</div>'
+        f'<div class="summary-headline">{headline}</div>'
+        f'<div class="summary-sub">{result["message"]}</div>'
+        f"{next_line_html}"
+        "</div>"
+        '<div class="summary-ring-wrap">'
+        f"{_ring_svg(match_rate)}"
+        f'<div class="summary-ring-pct">{ring_pct}</div>'
+        '<div class="summary-ring-label">指法符合率</div>'
+        f'<div class="summary-ring-sub">{ring_sub}</div>'
+        "</div>"
+        "</div>"
     )
 
 
-def describe_emotion_result(emotion: dict | None) -> str:
-    if not emotion:
-        return ""
-    target = emotion.get("target_emotion") or "不指定"
-    lines = [
-        "#### 🎭 情緒表現",
-        "> 情緒表現沒有標準答案，這裡看的是表情處理有沒有往你選的方向走，不是對錯判斷，也不影響過關。\n",
-    ]
-    if target != "不指定":
-        score = (emotion.get("consistency") or {}).get("score_0_100")
-        lines.append(
-            f"**跟「{target}」的表情線索一致程度：{score:.0f}/100**\n" if score is not None
-            else f"（跟「{target}」的一致程度：資料不足，無法評分）\n"
-        )
-    arousal_score = (emotion.get("arousal_following") or {}).get("score_0_100")
-    lines.append(
-        f"**激動程度曲線跟隨度（參考用）：{arousal_score:.0f}/100**\n" if arousal_score is not None
-        else "（激動程度曲線跟隨度：片段數太少，無法評分）\n"
+def _render_learning_no_data_card(message: str) -> str:
+    """資料不夠判斷過不過關時的卡片——借用 app.py 的 `.no-data-card` CSS 樣式，
+    但文字是 `evaluate_attempt()` 自己算好的原因（樣本太少／完全沒比對到），
+    不是 app.py `render_no_data_card()` 那份針對「沒綁定曲子」寫的固定文案。"""
+    return (
+        '<div class="no-data-card">'
+        '<div class="no-data-title">這次資料不足以判斷過不過關</div>'
+        f'<div class="no-data-body">{message}</div>'
+        "</div>"
     )
-    advice = emotion.get("advice_zh") or []
-    if advice:
-        lines.append("**建議：**\n" + "\n".join(f"- {a}" for a in advice) + "\n")
-    lines.append(
-        "<details><summary>📐 進階：這些分數怎麼算？</summary>\n\n"
-        "激動程度曲線：目標來自這首曲子的練習譜，演奏端用每個片段的平均力度＋速度。"
-        "樂譜端 arousal 的效度只驗證到 r≈0.2（VGMIDI），只能看大方向。"
-        "細節見 `docs/audio_expression_scoring_plan_2026-10-29.md`。\n\n</details>\n"
-    )
-    return "\n".join(lines) + "\n"
 
 
 def _weakness_card(bg: str, border: str, body_html: str) -> str:
@@ -291,17 +355,31 @@ def on_generate_score(piece_id: int | None):
 
 
 def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence, target_emotion):
-    """回傳（過關訊息、聲音＋情緒說明、arousal 曲線圖、選曲表、練習紀錄表）。"""
-    def early(msg):
-        return msg, "", None, gr.update(), gr.update()
+    """測驗結果頁：重用 `app.py` 步驟 4 已經寫好、測過的卡片排版函式（數字卡／
+    建議卡／練習清單＋影片預覽／聲音表現條／技術細節摺疊區），只多寫一支
+    `render_learning_summary_card()` 換成「過不過關」的角度（`app.py` 原本的
+    `render_summary_card()` 問的是「省不省力」，問題不一樣，不能直接套用）。
+    輸出改用「名字 → 值」的 dict 組出來，最後再依 `SUBMIT_ATTEMPT_OUTPUT_NAMES`
+    固定順序攤平成 tuple——跟 `app.py` 的 `run_analysis()` 同一套做法，這裡要
+    更新的元件一樣多，位置對應的 tuple 太容易改一個地方就全部錯位。
+    `evaluate_attempt()` 本身的計分/過關邏輯一行都沒改，這裡全部是「把已經
+    算好的數字換個方式呈現」。"""
+    out = dict.fromkeys(SUBMIT_ATTEMPT_OUTPUT_NAMES, gr.update())
+
+    def _early(message: str):
+        out["early_warning"] = notice_html("warning", "還不能送出測驗", message)
+        out["no_data_group"] = gr.update(visible=False)
+        out["results_group"] = gr.update(visible=False)
+        return tuple(out[name] for name in SUBMIT_ATTEMPT_OUTPUT_NAMES)
 
     if piece_id is None:
-        return early("⚠️ 請先回「① 選曲」分頁選一首曲子。")
+        return _early("請先回「① 選曲」分頁選一首曲子。")
     if video_path is None or midi_path is None:
-        return early("⚠️ 請先上傳影片跟 MIDI 檔。")
+        return _early("請先上傳影片跟 MIDI 檔。")
     if len(points) != 4:
-        return early(f"⚠️ 鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。")
+        return _early(f"鍵盤校正還沒點完（目前 {len(points)}/4 個角，順序 左上→右上→右下→左下）。")
 
+    out["early_warning"] = ""
     calibration = {f"Point_{label}": f"{x:.0f}, {y:.0f}" for label, (x, y) in zip(CORNER_LABELS, points)}
     result = evaluate_attempt(
         video_path, midi_path, calibration, piece_id=piece_id, tiers_csv=TIERS_CSV,
@@ -309,25 +387,110 @@ def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_
         target_emotion=target_emotion if target_emotion != "不指定" else None,
     )
 
-    message = result["message"]
-    table_update = gr.update()
-    # 不管有沒有過關，每次送出都存一筆練習紀錄（碩論範圍第 6 點）。
+    # 不管有沒有過關，每次送出都存一筆練習紀錄（碩論範圍第 6 點），跟改版前行為一致。
     state = record_attempt(load_progress(), attempt_record(result, target_emotion))
     if result["passed"]:
         state = mark_passed(piece_id, load_tiers(), state)
-        table_update = build_piece_table(state)
-        if result["next_piece"]:
-            np_ = result["next_piece"]
-            message += f"\n\n🎉 解鎖新曲目：[{np_['piece_id']}] {np_['composer']} - {np_['title']}（{np_['tier_label']}）"
-        else:
-            message += "\n\n🎉 已經是清單裡最後一首了，恭喜練完全部曲目！"
+        out["piece_table"] = build_piece_table(state)
     save_progress(state)
+    out["history_table"] = build_history_table(piece_id, state)
 
-    n_attempts = len(attempts_for_piece(state, piece_id))
-    message = f"### {VERDICT_LABELS_ZH.get(result['verdict'], '')}\n\n{message}\n\n📝 已存成這首曲子的第 {n_attempts} 次練習紀錄。"
-    expression_md = describe_sound_result(result.get("sound")) + describe_emotion_result(result.get("emotion"))
-    arousal_plot = plot_arousal_curve(result.get("emotion"))
-    return message, expression_md, arousal_plot, table_update, build_history_table(piece_id, state)
+    if result["verdict"] in ("insufficient_data", "no_data"):
+        n_attempts = len(attempts_for_piece(state, piece_id))
+        out["no_data_group"] = gr.update(visible=True)
+        out["results_group"] = gr.update(visible=False)
+        out["no_data_card"] = _render_learning_no_data_card(
+            f"{result['message']}\n\n📝 已存成這首曲子的第 {n_attempts} 次練習紀錄。"
+        )
+        return tuple(out[name] for name in SUBMIT_ATTEMPT_OUTPUT_NAMES)
+
+    out["no_data_group"] = gr.update(visible=False)
+    out["results_group"] = gr.update(visible=True)
+
+    analyze_result = result["analyze_result"]
+    summary = analyze_result["summary"]
+    audio_align = analyze_result["audio_align"]
+    key_grid_refine = analyze_result["key_grid_refine"]
+
+    low_conf = (
+        not audio_align.get("error")
+        and audio_align["confidence"] < AUDIO_ALIGN_LOW_CONFIDENCE_THRESHOLD
+    )
+    out["low_confidence_banner"] = notice_html(
+        "warning", "影片與 MIDI 的自動對齊信心偏低",
+        "這次自動對齊的結果可能不太可靠（常見原因：影片音量太小、環境噪音大、或曲子重複性高導致"
+        "系統找錯對齊點）。建議核對下面的分析結果是否合理，不合理的話可以改回手動剪輯對齊。",
+    ) if low_conf else ""
+
+    out["summary_card"] = render_learning_summary_card(result)
+
+    pct = summary.get("cost_diff_pct")
+    sound = result.get("sound")
+    emotion = result.get("emotion")
+
+    left_hf, right_hf = summary["hf_by_hand"]["Left"], summary["hf_by_hand"]["Right"]
+    left_size, right_size = nearest_hand_size_label(left_hf), nearest_hand_size_label(right_hf)
+    hand_info = {
+        "size_label": f"{left_size} 尺寸" if left_size == right_size else f"{left_size}/{right_size} 尺寸",
+        "left_cm": left_hf * HF_TO_CM, "right_cm": right_hf * HF_TO_CM,
+    }
+    emotion_card = None
+    if emotion and emotion.get("target_emotion") and emotion["target_emotion"] != "不指定":
+        score = (emotion.get("consistency") or {}).get("score_0_100")
+        emotion_card = {
+            "target": emotion["target_emotion"],
+            "value": f"{score:.0f} / 100" if score is not None else "—",
+            "sub": "" if score is not None else "資料不足，無法評分",
+        }
+    out["stat_cards"] = render_stat_cards(pct, sound, hand_info, emotion_card)
+
+    cards = build_advice_cards(sound.get("advice_zh") if sound else [])
+    advice_html, jump_specs = render_advice_cards(cards)
+    out["advice_cards"] = advice_html
+    for i, spec in enumerate(jump_specs, start=1):
+        out[f"advice_jump_btn_{i}"] = gr.update(visible=spec["visible"], value=spec["label"])
+        out[f"advice_jump_time_{i}"] = spec["time"]
+    more_items = cards["more"]
+    out["more_advice"] = (
+        "".join(f'<div class="advice-more-item"><b>{c["title"]}</b>：{c["body"]}</div>' for c in more_items)
+        if more_items else "沒有更多建議了。"
+    )
+
+    out["sound_bars"] = render_sound_bars(sound, hint=SOUND_BAR_HINT_LEARNING)
+    out["emotion_accordion"] = gr.Accordion(label=_emotion_label(emotion))
+    out["emotion_body"] = describe_emotion_analysis(emotion, has_reference=True)
+    arousal_plot_img = plot_arousal_curve(emotion)
+    out["arousal_plot"] = gr.update(value=arousal_plot_img, visible=arousal_plot_img is not None)
+
+    out["audio_align_accordion"] = gr.Accordion(label=_audio_align_label(audio_align))
+    out["audio_align_body"] = describe_audio_align(audio_align)
+    out["key_grid_accordion"] = gr.Accordion(label=_key_grid_label(key_grid_refine))
+    out["key_grid_body"] = describe_key_grid_refine(key_grid_refine)
+    out["score_methodology"] = (
+        f"{LEARNING_SOUND_METHODOLOGY_NOTE}\n\n"
+        f"指法符合率門檻：{PASS_THRESHOLD_MATCH_RATE:.0%}；音符正確率門檻："
+        f"{NOTE_ACCURACY_PASS_THRESHOLD:.0f}%（兩者都要達到才算過關，其餘聲音/情緒分數只當"
+        "練習回饋，不影響過關）。"
+    )
+
+    link = link_fingering_to_sound(analyze_result["transitions"], analyze_result["detail"])
+    sound_df_raw = link["flagged"]
+    top_df_raw = analyze_result["top_divergent"]
+    practice_df, safe_count = build_practice_list(sound_df_raw, top_df_raw)
+    out["practice_list_state"] = practice_df
+    choices = _practice_radio_choices(practice_df)
+    out["practice_radio"] = gr.update(choices=choices, value=(0 if choices else None))
+    out["safe_count_note"] = (
+        f"✅ 另外有 {safe_count} 個地方你的指法跟建議不同，但你的彈法其實比較省力，不用改。"
+        if safe_count > 0 else ""
+    )
+    if len(practice_df):
+        video_update, frame, caption = jump_to_row(video_path, practice_df.iloc[0])
+        out["preview_video"], out["preview_frame"], out["preview_caption"] = video_update, frame, caption
+    else:
+        out["preview_video"], out["preview_frame"], out["preview_caption"] = gr.update(value=None), None, ""
+
+    return tuple(out[name] for name in SUBMIT_ATTEMPT_OUTPUT_NAMES)
 
 
 def build_app() -> gr.Blocks:
@@ -338,7 +501,8 @@ def build_app() -> gr.Blocks:
             "練完上傳自己彈奏的影片跟 MIDI，符合率達標就解鎖下一首。\n\n"
             "想直接比對任意一段演奏（不限這份曲目清單）？👉 "
             "<a href=\"http://127.0.0.1:7860\" target=\"_blank\">前往指法小教練</a>"
-            "（需要先另外啟動 `app.py`）"
+            "（需要先另外啟動 `app.py`）",
+            elem_classes="bare-block",
         )
 
         piece_id_state = gr.State(None)
@@ -350,6 +514,10 @@ def build_app() -> gr.Blocks:
         # 本來就沒有「進階設定」裡的這個選項），固定 True 跟 `evaluate_attempt()`/
         # `pipeline.analyze()` 的預設值一致，不是新加的門檻或邏輯。
         auto_refine_keyboard_state = gr.State(True)
+        practice_list_state = gr.State(pd.DataFrame())  # 「先練這幾個地方」合併後的清單
+        advice_jump_time_1 = gr.State(None)  # 建議卡「跳到時間點」按鈕各自對應的時間（最多 3 張）
+        advice_jump_time_2 = gr.State(None)
+        advice_jump_time_3 = gr.State(None)
 
         with gr.Tabs() as tabs:
             with gr.TabItem("① 選曲", id=0):
@@ -358,7 +526,7 @@ def build_app() -> gr.Blocks:
                         with gr.Group(elem_classes="step-card"):
                             progress_md = gr.Markdown()
                     with gr.Column(scale=2):
-                        weakness_md = gr.HTML()
+                        weakness_md = gr.HTML(elem_classes="bare-block")
                 piece_table = gr.Dataframe(
                     interactive=False,
                     datatype=["number", "str", "str", "str", "str", "html"],
@@ -422,10 +590,66 @@ def build_app() -> gr.Blocks:
                     hand_size_mode = gr.Dropdown(HAND_SIZE_CHOICES, value="auto", label="✋ 手掌大小")
                     min_confidence = gr.Slider(0.5, 1.0, value=0.8, step=0.05, label="🔍 信心門檻")
                 submit_btn = gr.Button("🚀 送出測驗", variant="primary", interactive=False)
-                result_md = gr.Markdown()
-                expression_md = gr.Markdown()
-                arousal_plot = gr.Image(label="📈 激動程度曲線：目標 vs 你的演奏", interactive=False)
-                gr.Markdown("#### 📝 這首曲子的練習紀錄（最新的在最上面）")
+                analysis_status = gr.HTML(elem_classes="bare-block")
+                early_warning = gr.HTML(elem_classes="bare-block")
+
+                with gr.Group(visible=False, elem_classes="step-card") as no_data_group:
+                    no_data_card = gr.HTML()
+
+                with gr.Group(visible=False) as results_group:
+                    with gr.Group(elem_classes="step-card"):
+                        summary_card = gr.HTML()
+                        low_confidence_banner = gr.HTML()
+                        stat_cards = gr.HTML()
+
+                    with gr.Group(elem_classes="step-card"):
+                        gr.Markdown("### 最重要的建議", elem_classes="bare-block")
+                        advice_cards = gr.HTML()
+                        with gr.Row():
+                            advice_jump_btn_1 = gr.Button(visible=False, elem_classes="link-btn")
+                            advice_jump_btn_2 = gr.Button(visible=False, elem_classes="link-btn")
+                            advice_jump_btn_3 = gr.Button(visible=False, elem_classes="link-btn")
+                        with gr.Accordion("看更多建議", open=False):
+                            more_advice = gr.HTML()
+
+                    with gr.Group(elem_classes="step-card"):
+                        gr.Markdown(
+                            "### 先練這幾個地方\n點一下，右邊會跳到那一刻的畫面", elem_classes="bare-block",
+                        )
+                        with gr.Row():
+                            with gr.Column(scale=3):
+                                practice_radio = gr.Radio(
+                                    choices=[], show_label=False, elem_classes="practice-radio",
+                                )
+                                safe_count_note = gr.HTML()
+                            with gr.Column(scale=2):
+                                preview_frame = gr.Image(
+                                    label="那一刻的畫面", interactive=False, show_label=False,
+                                )
+                                preview_caption = gr.Markdown()
+                                preview_video = gr.Video(
+                                    label="預覽", interactive=False, show_label=False,
+                                )
+
+                    with gr.Group(elem_classes="step-card"):
+                        gr.Markdown("### 聲音表現", elem_classes="bare-block")
+                        sound_bars = gr.HTML()
+
+                    with gr.Group(elem_classes="step-card"):
+                        gr.Markdown(
+                            "### 技術細節（想深入了解再打開）", elem_classes="bare-block",
+                        )
+                        with gr.Accordion("影片與 MIDI 時間對齊", open=False) as audio_align_accordion:
+                            audio_align_body = gr.Markdown()
+                        with gr.Accordion("鍵盤格線修正", open=False) as key_grid_accordion:
+                            key_grid_body = gr.Markdown()
+                        with gr.Accordion("情緒表現", open=False) as emotion_accordion:
+                            emotion_body = gr.Markdown()
+                            arousal_plot = gr.Image(show_label=False, interactive=False, visible=False)
+                        with gr.Accordion("分數怎麼算的？", open=False):
+                            score_methodology = gr.Markdown()
+
+                gr.Markdown("#### 📝 這首曲子的練習紀錄（最新的在最上面）", elem_classes="bare-block")
                 history_table_2 = gr.Dataframe(headers=HISTORY_COLUMNS, interactive=False)
                 back_btn = gr.Button("← 回「選曲」看最新進度")
 
@@ -538,12 +762,77 @@ def build_app() -> gr.Blocks:
             outputs=[key_grid_view, key_grid_legend],
         )
 
+        submit_attempt_outputs_map = {
+            "early_warning": early_warning, "no_data_group": no_data_group, "results_group": results_group,
+            "no_data_card": no_data_card,
+            "low_confidence_banner": low_confidence_banner,
+            "summary_card": summary_card, "stat_cards": stat_cards,
+            "advice_cards": advice_cards,
+            "advice_jump_btn_1": advice_jump_btn_1, "advice_jump_btn_2": advice_jump_btn_2,
+            "advice_jump_btn_3": advice_jump_btn_3,
+            "advice_jump_time_1": advice_jump_time_1, "advice_jump_time_2": advice_jump_time_2,
+            "advice_jump_time_3": advice_jump_time_3,
+            "more_advice": more_advice,
+            "practice_list_state": practice_list_state, "practice_radio": practice_radio,
+            "safe_count_note": safe_count_note,
+            "preview_video": preview_video, "preview_frame": preview_frame, "preview_caption": preview_caption,
+            "sound_bars": sound_bars,
+            "audio_align_accordion": audio_align_accordion, "audio_align_body": audio_align_body,
+            "key_grid_accordion": key_grid_accordion, "key_grid_body": key_grid_body,
+            "emotion_accordion": emotion_accordion, "emotion_body": emotion_body, "arousal_plot": arousal_plot,
+            "score_methodology": score_methodology,
+            "piece_table": piece_table, "history_table": history_table_2,
+        }
+        submit_attempt_outputs = [submit_attempt_outputs_map[name] for name in SUBMIT_ATTEMPT_OUTPUT_NAMES]
+
         submit_btn.click(
+            lambda: (
+                gr.update(interactive=False),
+                notice_html(
+                    "info", "測驗中，請稍候...",
+                    "影片手部追蹤＋模型推論，通常需要幾分鐘，請不要重複點擊、也不要關閉或重新整理頁面，"
+                    "跑完就會看到結果。",
+                ),
+            ),
+            outputs=[submit_btn, analysis_status],
+        ).then(
             submit_attempt,
             inputs=[piece_id_state, video_input, midi_input, points_state, hand_size_mode, min_confidence,
                     target_emotion_dropdown],
-            outputs=[result_md, expression_md, arousal_plot, piece_table, history_table_2],
+            outputs=submit_attempt_outputs,
+        ).then(
+            lambda: (gr.update(interactive=True), ""), outputs=[submit_btn, analysis_status],
         )
+
+        def _on_practice_select(idx, practice_df, video_path):
+            if idx is None or practice_df is None or len(practice_df) == 0:
+                return gr.update(), None, ""
+            return jump_to_row(video_path, practice_df.iloc[int(idx)])
+
+        practice_radio.change(
+            _on_practice_select, inputs=[practice_radio, practice_list_state, video_input],
+            outputs=[preview_video, preview_frame, preview_caption],
+        )
+
+        def _jump_to_time(video_path, t):
+            if video_path is None or t is None:
+                return gr.update(), None, ""
+            frame = extract_frame_at(video_path, t)
+            return gr.update(value=video_path, playback_position=t), frame, f"**{_format_timestamp(t)}**"
+
+        advice_jump_btn_1.click(
+            _jump_to_time, inputs=[video_input, advice_jump_time_1],
+            outputs=[preview_video, preview_frame, preview_caption],
+        )
+        advice_jump_btn_2.click(
+            _jump_to_time, inputs=[video_input, advice_jump_time_2],
+            outputs=[preview_video, preview_frame, preview_caption],
+        )
+        advice_jump_btn_3.click(
+            _jump_to_time, inputs=[video_input, advice_jump_time_3],
+            outputs=[preview_video, preview_frame, preview_caption],
+        )
+
         back_btn.click(lambda: gr.Tabs(selected=0), outputs=tabs).then(
             refresh_piece_list, outputs=[piece_table, progress_md, weakness_md]
         ).then(build_history_table, inputs=piece_id_state, outputs=history_table_1)
