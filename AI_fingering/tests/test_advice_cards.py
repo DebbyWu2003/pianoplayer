@@ -145,6 +145,29 @@ def test_articulation_no_duration_variance_is_system():
     assert kind == "system"
 
 
+def test_articulation_consistency_bad_is_advice():
+    # 2026-12-18 新增：app.py 沒有參考時，articulation() 改用 consistency_std 當分數
+    # （見 sound_metrics.py），這句只在那種情況下出現。
+    kind, card = classify(
+        "奏法一致性：同類型音群的圓滑/斷奏比例標準差 0.52"
+        "（沒有樂譜意圖可以比對「彈得對不對」，只看「彈得穩不穩」，建議 < 0.4）。"
+    )
+    assert kind == "advice"
+    assert card["category"] == "奏法"
+    assert card["kind"] == "advice"
+    assert "穩定" in card["title"]
+
+
+def test_articulation_consistency_good_is_praise():
+    kind, card = classify(
+        "奏法一致性：同類型音群的圓滑/斷奏比例標準差 0.15"
+        "（沒有樂譜意圖可以比對「彈得對不對」，只看「彈得穩不穩」，建議 < 0.4）。"
+    )
+    assert kind == "advice"
+    assert card["kind"] == "praise"
+    assert card["category"] == "奏法"
+
+
 def test_pedal_sounding_legato_is_info():
     kind, card = classify("算進踏板延音後，10% 的轉移聽起來是連著的。")
     assert kind == "info"

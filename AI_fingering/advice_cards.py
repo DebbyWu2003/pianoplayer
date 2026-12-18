@@ -144,6 +144,19 @@ def _rules():
         return dict(kind="advice", category="奏法", title="你的奏法偏圓滑",
                     body=f"有 {p}% 的音連在一起。如果譜上有斷奏記號，記得把那些音彈短一點。")
 
+    @rule(r"^奏法一致性：同類型音群的圓滑/斷奏比例標準差 ([\d.]+)（.*?，建議 < ([\d.]+)）")
+    def _(m):
+        # 2026-12-18 新增：`app.py`（沒有綁定練習譜）的奏法替代分數——跟上面「整體奏法偏
+        # 圓滑/斷奏」是同一顆 `articulation()` 回傳的 notes_zh，但問的是不同的事（這句只在
+        # `gate_corr` 算不出來、改用 `consistency_std` 當分數時才會出現，見 sound_metrics.py）。
+        std, bad = float(m.group(1)), float(m.group(2))
+        if std < bad:
+            return dict(kind="praise", category="奏法", title="奏法選擇很一致",
+                        body=f"同類型音群的圓滑/斷奏標準差只有 {std:.2f}，觸鍵選擇很穩定一致。")
+        return dict(kind="advice", category="奏法", title="奏法選擇再穩定一點",
+                    body=f"同類型音群裡，圓滑/斷奏的選擇標準差有 {std:.2f}（建議 < {bad:.1f}），"
+                         "試著同一種音型用同一種觸鍵方式彈完，不要忽圓滑忽斷奏。")
+
     @rule(r"^算進踏板延音後，(\d+)% 的轉移聽起來是連著的")
     def _(m):
         return ("info", None)  # 附在奏法卡片當第二行，見 build_advice_cards
@@ -216,6 +229,7 @@ if __name__ == "__main__":
         "同時值音群的時間間隔變異係數 31%（顆粒均不均勻，建議 < 25%）。",
         "音符正確性：精確率 92%、召回率 88%（F1 = 90%）。",
         "踏板平均深度 45%（0% = 完全沒踩，100% = 一直踩到底；半踏板也算進去）。",
+        "奏法一致性：同類型音群的圓滑/斷奏比例標準差 0.52（沒有樂譜意圖可以比對「彈得對不對」，只看「彈得穩不穩」，建議 < 0.4）。",
     ]
     for s in sample:
         k, c = classify(s)

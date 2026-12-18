@@ -305,12 +305,17 @@ def analyze(
         if reference is not None:
             alignment = align_performance_to_reference(detail_df, reference)
             acc = note_accuracy(alignment)
-            tim = timing(alignment, target_emotion=target_emotion)
         else:
+            # 2026-12-18：音符正確性沒有「應該彈什麼」的答案可以比，沒有參考就真的沒辦法
+            # 計算，維持固定的說明文字。節奏（`tim`）改成一定呼叫 `timing()`——沒有參考時
+            # `timing()` 內部會自己切到「自己跟自己比」的替代算法，不是像這裡一樣直接給
+            # 假資料；以前這裡連 `timing()` 都沒呼叫，等於新算法寫了也沒接上去。
             alignment = build_self_alignment(detail_df)
-            no_ref_notes = ["沒有提供練習參考（reference），只能描述演奏本身，無法評估跟參考的符合度。"]
-            acc = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
-            tim = {"raw": {}, "score_0_100": None, "n": 0, "notes_zh": no_ref_notes}
+            acc = {
+                "raw": {}, "score_0_100": None, "n": 0,
+                "notes_zh": ["沒有提供練習參考（reference），只能描述演奏本身，無法評估跟參考的符合度。"],
+            }
+        tim = timing(alignment, target_emotion=target_emotion)
         dyn = dynamics(alignment, reference or {}, target_emotion=target_emotion)
         art = articulation(alignment, pedal, pedal_curve=pedal_curve)
         sound_overall = sound_summary(acc, tim, dyn, art)

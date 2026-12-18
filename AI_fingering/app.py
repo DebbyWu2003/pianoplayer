@@ -636,19 +636,29 @@ def _progress_bar_line(label: str, score: float | None, width: int = 10) -> str:
 
 
 SOUND_METHODOLOGY_NOTE = (
-    "正確性／節奏需要一份固定的練習譜指法基準才能算，這個頁面是給任意影片+MIDI 用的，"
-    "沒有綁定某首曲子的練習譜，所以這兩項通常是「資料不足」；力度／奏法不需要參考基準，"
-    "一樣會評分。所有門檻都是起始值，還在用真實資料持續校準中，細節見 "
+    "正確性需要知道「應該彈什麼」才能算，這個頁面是給任意影片+MIDI 用的，沒有綁定某首曲子的"
+    "練習譜、沒有答案可以比對，所以介面上沒有放這一項（不是暫時的「資料不足」，是這個頁面"
+    "本來就定義不出這個分數）；想看正確性，從「循序漸進學習」選曲練習就會有。\n\n"
+    "節奏、力度、奏法不需要知道「應該彈什麼」，看的是「彈得穩不穩、有沒有自己的強弱層次、"
+    "觸鍵一不一致」，所以這個頁面照樣會評分——跟有綁定練習譜時用的不是同一套算法（那邊是"
+    "「有沒有照樂譜彈」，這邊是「彈奏本身穩不穩定、一不一致」），問的是不同的問題，分數不能"
+    "直接拿來跟「循序漸進學習」的同一首曲子互相比較。"
+    "所有門檻都是起始值，還在用真實資料持續校準中，細節見 "
     "`docs/audio_expression_scoring_plan_2026-10-29.md`。"
 )
 
 
 SOUND_BAR_HINT_NO_REFERENCE = (
-    "正確性、節奏需要一份練習參考才能評分，從「循序漸進學習」選曲練習就會有。"
+    "節奏、力度、奏法這裡都是「自己跟自己比」算出來的分數；正確性需要知道「應該彈什麼」"
+    "才能評分，這個頁面沒有綁定特定曲子，沒有答案可以比對，所以沒有放這一項——想看正確性，"
+    "從「循序漸進學習」選曲練習就會有。"
 )
 
 
-def render_sound_bars(sound: dict | None, hint: str = SOUND_BAR_HINT_NO_REFERENCE) -> str:
+def render_sound_bars(
+    sound: dict | None, hint: str = SOUND_BAR_HINT_NO_REFERENCE,
+    skip_keys: frozenset[str] = frozenset(),
+) -> str:
     """步驟 4「聲音表現」卡片：力度/正確性/節奏/奏法四個圓角進度條（`gr.HTML`）。
     分數讀 `sound["sub"]`（`sound_metrics.py` 已經算好的值），這支函式只負責
     畫成長條圖，不重新計算任何分數。`None` 畫成灰色斜紋空條＋「資料不足」。
@@ -658,11 +668,19 @@ def render_sound_bars(sound: dict | None, hint: str = SOUND_BAR_HINT_NO_REFERENC
     不足」，所以預設提示去「循序漸進學習」選曲練習；但 `learning_app.py`
     是「循序漸進學習」自己，一定有練習譜可以當參考，直接沿用這句提示會
     變成自我指涉的廢話，所以讓呼叫端可以換一句（或傳空字串整行不顯示）。
+
+    `skip_keys`（2026-12-18 新增參數）：`app.py` 這個頁面完全沒有綁定練習譜，
+    「正確性」沒有「應該彈什麼」的答案可以比，不是「資料不足」會隨時間改善，
+    是這個頁面本身就定義不出這個分數——與其一直顯示「資料不足」讓人誤以為
+    是暫時性的，不如直接不要放進介面，使用者才不會誤會。`learning_app.py`
+    一定有練習譜，正確性在那邊是有意義的分數，不傳這個參數維持顯示全部四項。
     """
     if not sound:
         return ""
     rows = []
     for key, label in SOUND_SUB_LABELS_ZH.items():
+        if key in skip_keys:
+            continue
         score = (sound.get("sub") or {}).get(key)
         if score is None:
             rows.append(
@@ -1144,7 +1162,7 @@ def run_analysis(
         if more_items else "沒有更多建議了。"
     )
 
-    out["sound_bars"] = render_sound_bars(sound)
+    out["sound_bars"] = render_sound_bars(sound, skip_keys=frozenset({"note_accuracy"}))
     out["emotion_accordion"] = gr.Accordion(label=_emotion_label(emotion))
     out["emotion_body"] = describe_emotion_analysis(emotion)
     arousal_plot = plot_arousal_curve(emotion)

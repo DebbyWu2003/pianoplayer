@@ -93,6 +93,21 @@ DYNAMICS_RANGE_BAD = 25.0  # 低於這個值算「幾乎沒有強弱變化」，
 DYNAMICS_EVENNESS_STD_BAD = 20.0  # 力度：時值相同音群的 velocity 標準差達到這個值時，
 # 平均度子分數視為 0 分（這裡跟「力度幅度」是相反的方向：音群內部要均勻，整首要有對比）
 
+# ---- 2026-12-18 新增：節奏／奏法在沒有參考（練習譜）時的替代算法用的門檻 ----
+# `app.py`（指法小教練）這個頁面本來就沒有綁定任何曲子的練習譜，原本節奏／奏法的
+# 數字分數會全部是「資料不足」（只剩文字描述）；這裡補一套「自己跟自己比」的版本：
+# 節奏改成看「有沒有維持穩定的拍子」而不是「有沒有跟樂譜對上」，奏法改成看「圓滑/
+# 斷奏的選擇穩不穩定」而不是「有沒有照樂譜的圓滑線彈」。兩者都只在完全沒有參考時
+# 才會啟用（見 `timing()`/`articulation()` 裡的 `has_reference` 判斷），`learning_app.py`
+# 那邊一定有參考，這幾個門檻跟新算法都不會被用到，原本的分數不受影響。
+DURATION_GROUP_REL_TOL = 0.25  # 沒有參考時值可以分組時，相鄰音符的演奏時值／轉移起音間距
+# 在這個相對誤差內都算同一群——自己彈奏本來就有自然的微小波動，不像參考端的量化值
+# 可以要求分毫不差。沒有真實資料校準，純粹工程經驗值，先求「抓得到明顯一致/不一致
+# 的音群」，之後有真人試用資料再調。
+ARTICULATION_CONSISTENCY_STD_BAD = 0.4  # 奏法（沒有參考時）：同類型音群的 `gate` 標準差
+# 達到這個值時，一致性子分數視為 0 分。`gate` 本身大致落在 -1~1 左右（見
+# `compute_gate_ratios()`），這裡沒有 PIG 那樣的真實分布可以校準，純粹工程經驗值。
+
 DISSONANCE_RISK_THRESHOLD = 0.55  # 踏板區間內同時發聲的音，不協和度超過這個值才列為風險
 # （`expression_analysis._dissonance_score()` 回傳 0~1，1 代表極不協和）
 
@@ -166,6 +181,43 @@ def _group_runs_by_ref_duration(df: pd.DataFrame, min_run: int = MIN_RUN_FOR_EVE
     return runs
 
 
+def _group_consecutive_by_similarity(
+    values: np.ndarray, min_run: int, rel_tol: float,
+) -> list[tuple[int, int]]:
+    """2026-12-18 新增：沒有參考（`build_self_alignment()` 的退路）時，`timing()`／
+    `articulation()` 都需要「把相近的連續數值分成一群」，但跟 `_group_runs_by_ref_duration()`
+    不一樣——沒有參考就沒有量化好的類別值（`ref_duration` 這種同一個音值會完全相等的
+    數字），只能看「自己彈出來的」時值／起音間距，本來就有自然的微小波動，不能要求
+    完全相等，改用相對誤差 `rel_tol` 內都算同一群。回傳每一群的 (start, end) 半開
+    區間索引（供呼叫端自己切 DataFrame／array），只回傳長度 >= `min_run` 的群。
+    """
+    groups: list[tuple[int, int]] = []
+    start = 0
+    n = len(values)
+    for i in range(1, n + 1):
+        same = (
+            i < n and not np.isnan(values[i]) and not np.isnan(values[i - 1])
+            and values[i - 1] > 0 and abs(values[i] - values[i - 1]) / values[i - 1] < rel_tol
+        )
+        if not same:
+            if i - start >= min_run and not np.isnan(values[start]):
+                groups.append((start, i))
+            start = i
+    return groups
+
+
+def _group_runs_by_own_duration(
+    df: pd.DataFrame, min_run: int = MIN_RUN_FOR_EVENNESS, rel_tol: float = DURATION_GROUP_REL_TOL,
+) -> list[pd.DataFrame]:
+    """`_group_runs_by_ref_duration()` 的無參考版——沒有 `ref_duration` 可以分組時
+    （`build_self_alignment()` 的退路），改用使用者自己彈奏的時值（`perf_duration`）
+    分組，相近（`rel_tol` 相對誤差內）就算同一個音群。`df` 要先依時間排序好
+    （呼叫端負責，這裡不另外排序）。"""
+    durations = df["perf_duration"].to_numpy(dtype=float)
+    return [df.iloc[s:e] for s, e in _group_consecutive_by_similarity(durations, min_run, rel_tol)]
+    return runs
+
+
 # ========================================
 # A3-1 音符正確性
 # ========================================
@@ -215,6 +267,14 @@ def note_accuracy(alignment: dict) -> dict:
 # ========================================
 
 def timing(alignment: dict, *, target_emotion: str | None = None) -> dict:
+    """`has_reference=False`（`build_self_alignment()` 的退路，`ref_time` 全部是
+    `None`）時走「自己跟自己比」的替代算法（2026-12-18 新增，呼應 `app.py` 這個頁面
+    沒有綁定練習譜的情況）：用「第幾個音」取代「樂譜時間」當 Theil-Sen 迴歸的 x 軸，
+    同一組公式就從「有沒有跟樂譜對上」變成「有沒有維持一個穩定的拍子」；平均度的
+    分組依據也從參考端的 `ref_duration`（量化類別值）換成自己彈奏的時值
+    （`_group_runs_by_own_duration()`，相近即同組）。`has_reference=True` 時完全是
+    原本的算法，數字不受影響。
+    """
     pairs = alignment["pairs"]
     n_pairs = len(pairs)
     if n_pairs < MIN_PAIRS_FOR_TIMING:
@@ -223,8 +283,10 @@ def timing(alignment: dict, *, target_emotion: str | None = None) -> dict:
             "notes_zh": [f"配對到的音符數太少（{n_pairs} < {MIN_PAIRS_FOR_TIMING}），節奏指標不計分。"],
         }
 
-    df = pairs.sort_values("ref_time").reset_index(drop=True)
-    ref_time = df["ref_time"].to_numpy()
+    has_reference = bool(pairs["ref_time"].notna().any())
+    sort_key = "ref_time" if has_reference else "perf_onset"
+    df = pairs.sort_values(sort_key).reset_index(drop=True)
+    ref_time = df["ref_time"].to_numpy() if has_reference else np.arange(n_pairs, dtype=float)
     perf_onset = df["perf_onset"].to_numpy()
 
     a, b, *_ = stats.theilslopes(perf_onset, ref_time)
@@ -257,10 +319,11 @@ def timing(alignment: dict, *, target_emotion: str | None = None) -> dict:
     residual_ms = np.abs(perf_onset - predicted) * 1000.0
     median_abs_ms = float(np.median(residual_ms))
 
+    group_runs_fn = _group_runs_by_ref_duration if has_reference else _group_runs_by_own_duration
     evenness_cvs = [
         float(np.std(np.diff(run["perf_onset"].to_numpy())) / np.mean(np.diff(run["perf_onset"].to_numpy())))
         for hand, group in df.groupby("hand")
-        for run in _group_runs_by_ref_duration(group.sort_values("ref_time").reset_index(drop=True))
+        for run in group_runs_fn(group.sort_values(sort_key).reset_index(drop=True))
         if np.mean(np.diff(run["perf_onset"].to_numpy())) > 0
     ]
     evenness_cv = float(np.mean(evenness_cvs)) if evenness_cvs else None
@@ -288,7 +351,10 @@ def timing(alignment: dict, *, target_emotion: str | None = None) -> dict:
         if valid else None
     )
 
-    notes_zh = [f"整體速度比（使用者彈奏／量化理想節奏）≈ {a:.2f}（僅供參考，不影響分數——練習時放慢是正常的）。"]
+    if has_reference:
+        notes_zh = [f"整體速度比（使用者彈奏／量化理想節奏）≈ {a:.2f}（僅供參考，不影響分數——練習時放慢是正常的）。"]
+    else:
+        notes_zh = [f"平均每個音大約間隔 {a:.2f} 秒（自己跟自己比，沒有練習譜可以對照速度快慢）。"]
     if worst_window_note:
         notes_zh.append(worst_window_note)
     if evenness_cv is not None:
@@ -492,6 +558,26 @@ def compute_gate_ratios(pairs: pd.DataFrame, *, sounding: bool = False) -> pd.Da
     return pd.DataFrame(gate_rows)
 
 
+def _articulation_consistency_std(
+    gate_df: pd.DataFrame, min_run: int = MIN_RUN_FOR_EVENNESS, rel_tol: float = DURATION_GROUP_REL_TOL,
+) -> float | None:
+    """2026-12-18 新增：`articulation()` 在沒有參考時的替代分數用——不是跟參考的圓滑/
+    斷奏意圖比對（`gate_corr`），而是「同一種音型裡，圓滑/斷奏的選擇是不是穩定」。用
+    相鄰轉移的起音間距（`onset` 的 diff，同一種音型通常間距相近）分組，跟
+    `_group_runs_by_own_duration()` 同一種「自己跟自己比」的分組邏輯，只是比較對象換成
+    轉移的起音間距，不是單一音符的演奏時值（`gate_df` 本身是轉移層級的資料，沒有
+    單一音符的 duration 可以用）。回傳所有群的平均 `gate` 標準差；完全沒有夠長的群時
+    回傳 `None`。
+    """
+    stds = []
+    for _, group in gate_df.groupby("hand"):
+        g = group.sort_values("onset").reset_index(drop=True)
+        iois = g["onset"].diff().to_numpy()
+        for start, end in _group_consecutive_by_similarity(iois, min_run, rel_tol):
+            stds.append(float(g["gate"].iloc[start:end].std()))
+    return float(np.mean(stds)) if stds else None
+
+
 def normalize_pedal_curve(curve: list[tuple[float, int]]) -> list[tuple[float, int]]:
     """扣掉「沒踩時的基準值」再換回 0～127：`(值 − 基準) ÷ (127 − 基準) × 127`。
 
@@ -572,21 +658,30 @@ def articulation(
     兩者的 PercePiano 驗證見 `docs/pedal_metric_improvement_2026-12-02.md`、
     `docs/expression_metric_improvement_2026-12-02.md`。沒給 `pedal_curve` 時維持原行為。
     `score_0_100`（跟參考 gate 的相關性）兩種情況都只看手指版，不受影響。
+
+    `has_reference=False`（`build_self_alignment()` 的退路）時，`gate_corr`（跟參考圓滑/
+    斷奏意圖的相關性）永遠算不出來——2026-12-18 新增：改算 `consistency_std`，量「同類型
+    音群裡，圓滑/斷奏的選擇穩不穩定」而不是「有沒有照樂譜的意圖彈」，兩者問的是不同的
+    問題，不是同一個分數的替代計算方式；`has_reference=True` 時完全是原本的算法。
     """
     pairs = alignment["pairs"]
     pedal = pedal or []
+    has_reference = bool(pairs["ref_time"].notna().any())
 
     gate_df = compute_gate_ratios(pairs)
 
-    legato_fraction = mean_gate = gate_corr = None
+    legato_fraction = mean_gate = gate_corr = consistency_std = None
     n_gate = len(gate_df)
     if n_gate:
         legato_fraction = float((gate_df["gate"] > 0).mean())
         mean_gate = float(gate_df["gate"].mean())
-        valid_ref = gate_df.dropna(subset=["ref_gate"])
-        if len(valid_ref) >= MIN_PAIRS_FOR_GATE_CORR and valid_ref["ref_gate"].nunique() > 1:
-            rho, _ = stats.spearmanr(valid_ref["gate"], valid_ref["ref_gate"])
-            gate_corr = float(rho) if not np.isnan(rho) else None
+        if has_reference:
+            valid_ref = gate_df.dropna(subset=["ref_gate"])
+            if len(valid_ref) >= MIN_PAIRS_FOR_GATE_CORR and valid_ref["ref_gate"].nunique() > 1:
+                rho, _ = stats.spearmanr(valid_ref["gate"], valid_ref["ref_gate"])
+                gate_corr = float(rho) if not np.isnan(rho) else None
+        else:
+            consistency_std = _articulation_consistency_std(gate_df)
 
     # 含踏板版（實驗性，只放 raw，不影響 score_0_100）：見 `compute_gate_ratios(sounding=True)`。
     mean_gate_sounding = legato_fraction_sounding = pedal_depth_mean = None
@@ -616,7 +711,12 @@ def articulation(
                 if diss >= DISSONANCE_RISK_THRESHOLD:
                     dissonance_flags.append((s, e, diss))
 
-    score = 100 * float(np.clip((gate_corr + 1) / 2, 0, 1)) if gate_corr is not None else None
+    if gate_corr is not None:
+        score = 100 * float(np.clip((gate_corr + 1) / 2, 0, 1))
+    elif consistency_std is not None:
+        score = 100 * float(np.clip(1 - consistency_std / ARTICULATION_CONSISTENCY_STD_BAD, 0, 1))
+    else:
+        score = None
 
     notes_zh = []
     if mean_gate is not None:
@@ -627,7 +727,15 @@ def articulation(
     if pedal_curve is not None and legato_fraction_sounding is not None:
         notes_zh.append(f"算進踏板延音後，{legato_fraction_sounding:.0%} 的轉移聽起來是連著的。")
     if gate_corr is None:
-        notes_zh.append("⚠️ 這份參考沒有足夠的音符時值變化可以比較，奏法只能描述實際彈法，不能判斷對錯。")
+        if has_reference:
+            notes_zh.append("⚠️ 這份參考沒有足夠的音符時值變化可以比較，奏法只能描述實際彈法，不能判斷對錯。")
+        elif consistency_std is not None:
+            notes_zh.append(
+                f"奏法一致性：同類型音群的圓滑/斷奏比例標準差 {consistency_std:.2f}"
+                f"（沒有樂譜意圖可以比對「彈得對不對」，只看「彈得穩不穩」，建議 < {ARTICULATION_CONSISTENCY_STD_BAD:.1f}）。"
+            )
+        else:
+            notes_zh.append("沒有足夠的相鄰轉移可以評估奏法一致性。")
     for s, e, diss in dissonance_flags[:3]:
         notes_zh.append(f"{_format_mmss(s)}–{_format_mmss(e)} 踏板期間音符不協和度偏高（{diss:.2f}），可能和聲混濁，考慮提早換踏板。")
     if pedal_depth_mean is not None:
@@ -638,6 +746,7 @@ def articulation(
     return {
         "raw": {
             "mean_gate": mean_gate, "legato_fraction": legato_fraction, "gate_corr": gate_corr,
+            "consistency_std": consistency_std,
             "mean_gate_sounding": mean_gate_sounding, "legato_fraction_sounding": legato_fraction_sounding,
             "pedal_coverage": pedal_coverage, "pedal_depth_mean": pedal_depth_mean,
             "n_dissonance_flags": len(dissonance_flags),
