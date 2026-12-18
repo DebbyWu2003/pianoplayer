@@ -499,6 +499,17 @@ def _format_timestamp(onset: float) -> str:
     return f"{int(onset // 60)}:{onset % 60:05.2f}"
 
 
+def _parse_timestamp(ts: str) -> float:
+    """`_format_timestamp()` 的反函式——`advice_cards.classify()` 回傳的
+    `card["time"]` 是正規表達式直接從 `sound_metrics.py` 的句子裡擷取出來的
+    字串（跟 `_format_timestamp()` 同一種「M:SS.ss」格式，sound_metrics.py
+    本來就是用同一個公式格式化），不是秒數——`render_advice_cards()` 要給
+    「跳到時間點」按鈕一個真的能拿去 `extract_frame_at()`／影片
+    `playback_position` 用的秒數，所以要轉回來，不能直接拿字串當數字用。"""
+    minutes, seconds = ts.split(":")
+    return int(minutes) * 60 + float(seconds)
+
+
 def jump_to_row(video_path, row) -> tuple:
     """點一下清單/表格裡的某一列，就讓預覽影片跳到那個時間點、截一張那一刻
     的畫面——`on_divergent_row_select`（表格用，依賴 `gr.SelectData`）和
@@ -906,8 +917,12 @@ def render_advice_cards(cards: dict) -> tuple[str, list[dict]]:
         )
         jump_specs.append({
             "visible": time_val is not None,
-            "label": f"▶ 跳到 {_format_timestamp(time_val)[:-3] if time_val is not None else ''} 看影片",
-            "time": time_val,
+            # `time_val` 已經是「M:SS.ss」格式的字串（見 `advice_cards.classify()`），
+            # 不是秒數，直接切掉最後 3 碼（小數點＋百分秒）當顯示用的短格式即可，
+            # 不能再丟給 `_format_timestamp()`（那支函式要的是秒數，不是字串，
+            # 2026-12-18 使用者實測跑到這裡直接噴 TypeError）。
+            "label": f"▶ 跳到 {time_val[:-3] if time_val is not None else ''} 看影片",
+            "time": _parse_timestamp(time_val) if time_val is not None else None,
         })
     while len(jump_specs) < 3:
         jump_specs.append({"visible": False, "label": "", "time": None})
