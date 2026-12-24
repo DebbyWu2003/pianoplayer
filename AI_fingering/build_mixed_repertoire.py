@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import shutil
+import sys
 import time
 
 import numpy as np
@@ -80,8 +81,14 @@ def build_cipi_rows(henle_max: int = 3, limit: int | None = None) -> pd.DataFram
     if not os.path.exists(MOVEMENT_FEATURES_CSV):
         raise SystemExit(f"找不到 {MOVEMENT_FEATURES_CSV}，請先跑過 cipi_difficulty.py。")
     mv_df = pd.read_csv(MOVEMENT_FEATURES_CSV)
+    mv_df = mv_df.sort_values(["cipi_key", "movement"]).reset_index(drop=True)
+    # piece_id 固定用「全部 744 個樂章」裡的排序位置決定，不受 henle_max 篩選範圍影響
+    # （2026-12-23 擴充到 henle_max=9 時改的）——這樣之後再調整 henle_max，henle 較低、
+    # 已經產生過指法/PDF 資產的曲子 piece_id 不會跟著變動、不用重做。舊版是「篩選後
+    # 再從 0 編號」，henle_max 一變全部 CIPI 曲子的 piece_id 都會跟著洗牌。
+    mv_df["piece_id"] = CIPI_PIECE_ID_BASE + mv_df.index
+
     sub = mv_df[mv_df["henle"] <= henle_max].copy()
-    sub = sub.sort_values(["cipi_key", "movement"]).reset_index(drop=True)
     if limit:
         sub = sub.head(limit)
 
@@ -89,14 +96,14 @@ def build_cipi_rows(henle_max: int = 3, limit: int | None = None) -> pd.DataFram
     n_movements_by_key = sub.groupby("cipi_key")["movement"].transform("count")
 
     rows = []
-    for i, (_, r) in enumerate(sub.iterrows()):
+    for _, r in sub.iterrows():
         key = r["cipi_key"]
         entry = index[key]
         composer = _format_composer(entry["composer"])
         work_name = entry["work_name"]
-        title = work_name if n_movements_by_key.loc[_] == 1 else f"{work_name} 第{int(r['movement'])}樂章"
+        title = work_name if n_movements_by_key.loc[r.name] == 1 else f"{work_name} 第{int(r['movement'])}樂章"
         rows.append({
-            "piece_id": CIPI_PIECE_ID_BASE + i,
+            "piece_id": int(r["piece_id"]),
             "file_path": os.path.abspath(os.path.join(cipi_dir(), "scores", r["rel_path"])),
             "composer": composer,
             "title": title,
@@ -188,4 +195,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     main()
