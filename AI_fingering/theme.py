@@ -412,12 +412,40 @@ table td, table th, [role="grid"] [role="gridcell"] {
 .pill-radio label.selected span { color: #234C7C !important; }
 
 /* 卡片／膠囊本身的底色跟框線就是選取狀態，不需要再額外畫一顆原生圓點 */
-.hand-size-radio input[type="radio"], .pill-radio input[type="radio"] {
+.hand-size-radio input[type="radio"], .pill-radio input[type="radio"],
+.tier-filter-radio input[type="radio"] {
     position: absolute;
     opacity: 0;
     width: 0;
     height: 0;
 }
+
+/* 2026-12-29：學習系統「選曲」的難度層篩選器——使用者要求比照「送出測驗」
+   那顆主按鈕的糖果感 3D 風格（不是 `.pill-radio` 那種單純扁平膠囊），所以
+   直接沿用上面 gr.Theme() 裡 `button_primary_*` 用的同一組數值（天空藍
+   COLOR_SKY／陰影 COLOR_SKY_SHADOW、hover 上浮 1px、按下下沉到只剩 1px 陰影），
+   選到的那一層長得像「按下去」的按鈕，沒選到的像「還沒按」的按鈕。 */
+.tier-filter-radio .wrap { display: flex !important; flex-wrap: wrap; gap: 16px; }
+.tier-filter-radio label {
+    border: 2px solid #DCE0E6;
+    border-radius: 999px;
+    padding: 12px 28px;
+    background: #FFFFFF;
+    color: #3D3350;
+    font-weight: 700;
+    box-shadow: 0 4px 0 0 #C7CCD4;
+    transition: all 0.05s ease-out;
+}
+.tier-filter-radio label:hover { transform: translateY(-1px); }
+.tier-filter-radio label:active { transform: translateY(3px); box-shadow: 0 1px 0 0 #C7CCD4; }
+.tier-filter-radio label span { font-size: 18px; }
+.tier-filter-radio label.selected {
+    border-color: #8ECDF5;
+    background: #8ECDF5;
+    box-shadow: 0 5px 0 0 #4A9AD1;
+}
+.tier-filter-radio label.selected:active { box-shadow: 0 1px 0 0 #4A9AD1; }
+.tier-filter-radio label.selected span { color: #234C7C !important; }
 
 /* ---- 步驟 4：總結卡 ---- */
 .summary-card { display: flex; gap: 32px; align-items: center; justify-content: space-between; }

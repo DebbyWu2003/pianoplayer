@@ -593,7 +593,7 @@ def build_app() -> gr.Blocks:
                 # 整個點不動。
                 tier_filter = gr.Radio(
                     choices=DEFAULT_TIER_LABELS_3, value=DEFAULT_TIER_LABELS_3[0],
-                    label="難度層", show_label=False,
+                    label="難度層", show_label=False, elem_classes="tier-filter-radio",
                 )
                 piece_table = gr.Dataframe(
                     interactive=False, datatype=["number", "str", "str", "str", "str", "html"],
