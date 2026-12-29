@@ -92,9 +92,11 @@ from learning_progress import (
     sorted_tiers,
     record_attempt,
     save_progress,
+    tier_progress,
 )
 from piece_difficulty import list_all_pieces
-from weakness_selection import MIN_SAMPLES_PER_DIMENSION, recommend_by_weakness
+from piece_tiers import DEFAULT_TIER_LABELS_3
+from weakness_selection import MIN_SAMPLES_PER_DIMENSION, recommend_by_weakness, tier_has_unpassed_non_candidate_pieces
 from piece_practice_view import load_and_annotate, render_piano_roll
 from transcribe_notes import transcribe_pig_piece
 
@@ -117,10 +119,29 @@ def load_tiers() -> pd.DataFrame:
     return pd.read_csv(TIERS_CSV)
 
 
-def build_piece_table(state: dict | None = None) -> pd.DataFrame:
+def _tier_index_from_label(tier_label: str | None) -> int:
+    if tier_label in DEFAULT_TIER_LABELS_3:
+        return DEFAULT_TIER_LABELS_3.index(tier_label)
+    return 0  # 預設第一層（初級），對應下面 Radio 元件的預設值
+
+
+def build_piece_table(state: dict | None = None, tier_index: int | None = None) -> pd.DataFrame:
+    """`tier_index` 給 None 時回傳全部曲子（舊行為，目前沒有呼叫端在用，保留給
+    以後可能需要「不分層看全部」的用法）；給 0/1/2 時只回傳那一層——「① 選曲」
+    用一個難度層 Radio（`tier_filter`）切換篩選哪一層，靠這個參數實作。
+
+    2026-12-29 原本想法是拆成三個 `gr.Tabs()` 分頁各放一張表格，實際測試發現
+    點擊沒有反應：`theme.py` 的全域 CSS `.tab-nav button, [role="tablist"] button
+    { pointer-events: none !important; }` 是專門為最上層「①②③④」那種「只能看、
+    不能直接點，要用上一步/下一步按鈕走」的精靈式分頁寫的規則，但它沒有限定
+    只套用在最上層的 Tabs，連這次新加的內層分頁也一起被擋掉了——改用一個
+    `gr.Radio` 當篩選器，語意上也更貼切（這是「篩選看哪一層」，不是「精靈走到
+    第幾步」），不會撞到這條全域規則。"""
     state = state or load_progress()
     tiers_df = load_tiers()
     tiers_df = sorted_tiers(tiers_df)  # 表格照練習順序排
+    if tier_index is not None:
+        tiers_df = tiers_df[tiers_df["tier_index"] == tier_index]
     df = tiers_df[["piece_id", "composer", "title", "tier_label"]].copy()
     if "henle_level" in tiers_df.columns:
         # 真實 Henle 等級直接顯示；模型預測的加「≈」，讓使用者知道是估計值
@@ -211,14 +232,18 @@ def render_learning_summary_card(result: dict) -> str:
 
     next_line = ""
     if result["passed"]:
-        next_piece = result.get("next_piece")
-        if next_piece:
+        tier_unlock = result.get("tier_unlock")
+        if tier_unlock is None:
+            next_line = ""
+        elif tier_unlock["kind"] == "all_done":
+            next_line = "🎉 全部曲目都過關了，恭喜練完整個曲庫！"
+        elif tier_unlock["kind"] == "tier_up":
+            next_line = f"🎉 這層過關比例達標，解鎖下一個難度層：「{tier_unlock['label']}」（新增 {tier_unlock['n_pieces']} 首可以練習）！"
+        else:  # "in_progress"：還在同一層，只回報進度，不用驚嘆號洗版
             next_line = (
-                f"🎉 解鎖新曲目：[{next_piece['piece_id']}] {next_piece['composer']} - "
-                f"{next_piece['title']}（{next_piece['tier_label']}）"
+                f"🔓 「{tier_unlock['label']}」這層已過關 {tier_unlock['n_passed']}/{tier_unlock['n_total']} 首"
+                f"（達 {tier_unlock['threshold']:.0%} 解鎖下一層）"
             )
-        else:
-            next_line = "🎉 已經是清單裡最後一首了，恭喜練完全部曲目！"
     next_line_html = f'<div class="summary-next">{next_line}</div>' if next_line else ""
 
     ring_pct = f"{match_rate:.1%}" if match_rate is not None else "—"
@@ -265,9 +290,28 @@ def _weakness_card(bg: str, border: str, body_html: str) -> str:
     )
 
 
+def describe_tier_unlock(tiers_df: pd.DataFrame, old_tier: int, state: dict) -> dict | None:
+    """過關後，`render_learning_summary_card()` 要顯示的「層級進度」事件。
+    2026-12-29 改成整層解鎖之後，過一首不保證解鎖任何新東西（要這層過關比例
+    達 80% 才會），所以不能再像舊版那樣直接說「解鎖了 XX」——這裡比較
+    `mark_passed()` 前後的前緣層，分三種情況：
+    - "tier_up"：這次過關剛好讓前緣層往前推進了（可能一次推進不只一層）。
+    - "all_done"：已經在最高層，而且這層也全部過關了。
+    - "in_progress"：前緣層沒變，只回報這層目前的過關進度。
+    """
+    new_tier = state.get("unlocked_up_to_tier", 0)
+    if new_tier > old_tier:
+        rows = tiers_df[tiers_df["tier_index"] == new_tier]
+        return {"kind": "tier_up", "label": rows["tier_label"].iloc[0], "n_pieces": len(rows)}
+    tp = tier_progress(tiers_df, state)
+    if tp["is_max_tier"] and tp["n_passed"] >= tp["n_total"]:
+        return {"kind": "all_done"}
+    return {"kind": "in_progress", **tp}
+
+
 def describe_weakness_recommendation(tiers_df: pd.DataFrame, state: dict) -> str:
     """4-3「依弱點安排下一首練習曲」的推薦卡片（HTML，給 `gr.HTML()` 用）。
-    純粹是額外提示，不影響既有的線性解鎖／過關判定——候選範圍本身就限定在
+    純粹是額外提示，不影響既有的整層解鎖／過關判定——候選範圍本身就限定在
     已解鎖、還沒過關的曲子裡（`weakness_selection.candidate_pool()`），不會
     因為被推薦就提早解鎖任何曲子。"""
     n_attempts = len(state.get("attempts", []))
@@ -279,6 +323,15 @@ def describe_weakness_recommendation(tiers_df: pd.DataFrame, state: dict) -> str
         )
     rec = recommend_by_weakness(tiers_df, state)
     if rec is None:
+        if tier_has_unpassed_non_candidate_pieces(tiers_df, state):
+            current_label = tier_progress(tiers_df, state)["tier_label"]
+            return _weakness_card(
+                "#E2F2FD", "#8ECDF5",
+                '<div style="color:#2D63A0;font-weight:700;">💡 這層可以推薦的曲子都練完了</div>'
+                '<div style="color:#6B6080;margin-top:6px;">這層還有幾首曲子沒過關，但不在弱點推薦的範圍內——'
+                '把它們也練完，一樣能解鎖下一層。</div>'
+                f'<div style="color:#8A6D00;margin-top:12px;">👆 把下面的難度層切到「{current_label}」，挑還沒過關的曲子繼續練。</div>',
+            )
         return _weakness_card(
             "#E2F2FD", "#8ECDF5",
             '<div style="color:#2D63A0;font-weight:700;">💡 目前沒有符合推薦條件的曲子</div>'
@@ -294,15 +347,15 @@ def describe_weakness_recommendation(tiers_df: pd.DataFrame, state: dict) -> str
         f'<span style="{_PROGRESS_PILL}background:#E2F2FD;color:#2D63A0;">最近「{rec["dimension_label"]}」偏弱</span>'
         "</div>"
         f'<div style="color:#6B6080;margin-top:10px;">{rec["reason"]}</div>'
-        '<div style="color:#8A6D00;margin-top:12px;">👆 到下面的清單點選這首就能開始練習。</div>'
+        f'<div style="color:#8A6D00;margin-top:12px;">👆 把下面的難度層切到「{rec["tier_label"]}」，點選這首就能開始練習。</div>'
     )
 
 
-def refresh_piece_list():
+def refresh_piece_list(tier_label: str | None = None):
     state = load_progress()
     tiers_df = load_tiers()
     return (
-        build_piece_table(state),
+        build_piece_table(state, tier_index=_tier_index_from_label(tier_label)),
         f"### 📊 {progress_summary(tiers_df, state)}",
         describe_weakness_recommendation(tiers_df, state),
     )
@@ -354,7 +407,7 @@ def on_generate_score(piece_id: int | None):
     return cache_busted_path, f"✅ 已產生標好指法的樂譜 PDF：{os.path.basename(pdf_path)}（可以直接打開，不用另外裝軟體）"
 
 
-def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence, target_emotion):
+def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_confidence, target_emotion, tier_label):
     """測驗結果頁：重用 `app.py` 步驟 4 已經寫好、測過的卡片排版函式（數字卡／
     建議卡／練習清單＋影片預覽／聲音表現條／技術細節摺疊區），只多寫一支
     `render_learning_summary_card()` 換成「過不過關」的角度（`app.py` 原本的
@@ -389,9 +442,13 @@ def submit_attempt(piece_id, video_path, midi_path, points, hand_size_mode, min_
 
     # 不管有沒有過關，每次送出都存一筆練習紀錄（碩論範圍第 6 點），跟改版前行為一致。
     state = record_attempt(load_progress(), attempt_record(result, target_emotion))
+    result["tier_unlock"] = None
     if result["passed"]:
-        state = mark_passed(piece_id, load_tiers(), state)
-        out["piece_table"] = build_piece_table(state)
+        tiers_df_now = load_tiers()
+        old_tier = state.get("unlocked_up_to_tier", 0)
+        state = mark_passed(piece_id, tiers_df_now, state)
+        result["tier_unlock"] = describe_tier_unlock(tiers_df_now, old_tier, state)
+        out["piece_table"] = build_piece_table(state, tier_index=_tier_index_from_label(tier_label))
     save_progress(state)
     out["history_table"] = build_history_table(piece_id, state)
 
@@ -527,9 +584,19 @@ def build_app() -> gr.Blocks:
                             progress_md = gr.Markdown()
                     with gr.Column(scale=2):
                         weakness_md = gr.HTML(elem_classes="bare-block")
+                # 2026-12-29：原本一張 894 列的大表格太笨重，加一個難度層篩選器，
+                # 使用者先選難度層、再從小很多的清單裡挑曲子，不用捲一張長表格。
+                # 用 Radio 不用 gr.Tabs()：`theme.py` 有一條全域 CSS 把所有
+                # `.tab-nav button`/`[role="tablist"] button` 設成
+                # `pointer-events: none`（專門給最上層①②③④那種「只能看、要用
+                # 上一步/下一步按鈕走」的精靈式分頁用），直接拿 Tabs 做篩選器會
+                # 整個點不動。
+                tier_filter = gr.Radio(
+                    choices=DEFAULT_TIER_LABELS_3, value=DEFAULT_TIER_LABELS_3[0],
+                    label="難度層", show_label=False,
+                )
                 piece_table = gr.Dataframe(
-                    interactive=False,
-                    datatype=["number", "str", "str", "str", "str", "html"],
+                    interactive=False, datatype=["number", "str", "str", "str", "str", "html"],
                 )
                 with gr.Group(elem_classes="step-card"):
                     selected_info = gr.Markdown("👆 點表格裡任何一首已解鎖的曲子，看練習畫面。")
@@ -654,7 +721,8 @@ def build_app() -> gr.Blocks:
                 back_btn = gr.Button("← 回「選曲」看最新進度")
 
         # ---- 分頁①：選曲 ----
-        demo.load(refresh_piece_list, outputs=[piece_table, progress_md, weakness_md])
+        demo.load(refresh_piece_list, inputs=tier_filter, outputs=[piece_table, progress_md, weakness_md])
+        tier_filter.change(refresh_piece_list, inputs=tier_filter, outputs=[piece_table, progress_md, weakness_md])
         piece_table.select(
             on_piece_select, inputs=piece_table,
             outputs=[piece_id_state, practice_preview, selected_info, start_test_btn, history_table_1],
@@ -798,7 +866,7 @@ def build_app() -> gr.Blocks:
         ).then(
             submit_attempt,
             inputs=[piece_id_state, video_input, midi_input, points_state, hand_size_mode, min_confidence,
-                    target_emotion_dropdown],
+                    target_emotion_dropdown, tier_filter],
             outputs=submit_attempt_outputs,
         ).then(
             lambda: (gr.update(interactive=True), ""), outputs=[submit_btn, analysis_status],
@@ -834,7 +902,7 @@ def build_app() -> gr.Blocks:
         )
 
         back_btn.click(lambda: gr.Tabs(selected=0), outputs=tabs).then(
-            refresh_piece_list, outputs=[piece_table, progress_md, weakness_md]
+            refresh_piece_list, inputs=tier_filter, outputs=[piece_table, progress_md, weakness_md]
         ).then(build_history_table, inputs=piece_id_state, outputs=history_table_1)
 
     return demo

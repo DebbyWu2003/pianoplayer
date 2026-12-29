@@ -35,7 +35,10 @@
    （維持跟 `piece_difficulty.score_all_pieces()` 同一個定義：z-score 用
    當下這個集合自己的平均/標準差，PIG-only 和混合版因此不是同一把尺，
    這是預期中的行為，不是 bug）。
-4. 呼叫 `piece_tiers.assign_henle_tiers()`（沿用既有函式，不重寫分級邏輯）。
+4. 呼叫 `piece_tiers.assign_henle_tiers()`（沿用既有函式）。2026-12-29 起這支函式內部
+   預測沒有真實 Henle 標籤曲子的方式，改成直接在已知的 PIG 85 首上訓練 ridge
+   regression（見 `piece_tiers.py` 檔頭），不再借用 CIPI 權重，跟這支腳本本身
+   的流程無關，呼叫方式沒變。
 5. 備份舊的 PIG-only `piece_tiers.csv`，寫入新的混合版。
 
 用法
@@ -48,7 +51,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import sys
@@ -59,7 +61,7 @@ import pandas as pd
 
 from cipi_difficulty import CACHE_DIR, cipi_dir, load_index
 from piece_difficulty import SIGNAL_COLUMNS
-from piece_tiers import WEIGHTS_AGG, WEIGHTS_JSON, assign_henle_tiers, load_henle_reference
+from piece_tiers import assign_henle_tiers, load_henle_reference
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CIPI_PIECE_ID_BASE = 10000
@@ -169,10 +171,8 @@ def main() -> None:
     print(f"  {cipi_rows['cipi_key'].nunique()} 首作品、{len(cipi_rows)} 個樂章檔")
 
     combined_raw = build_combined_raw(cipi_rows)
-    with open(WEIGHTS_JSON, encoding="utf-8") as f:
-        weights = json.load(f)[WEIGHTS_AGG]
     ref = extended_henle_reference(cipi_rows)
-    tiered = assign_henle_tiers(combined_raw, weights, ref)
+    tiered = assign_henle_tiers(combined_raw, ref)
 
     if os.path.exists(args.output):
         backup = os.path.join(HERE, "piece_tiers_pig_only_backup_2026-12-15.csv")

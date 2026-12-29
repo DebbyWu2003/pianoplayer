@@ -4,9 +4,32 @@
 背景
 ----
 `docs/advisor_tasks_report_2026-10-14.md`「方向 2」Phase 5 規劃。
-`piece_tiers.py`（Phase 2）產出的 `piece_tiers.csv` 本身已經是全體 150 首
-曲子依難度排序好的表；這裡的「進度」就是「這個排序裡解鎖到第幾首」這個
-單一索引，不用額外設計複雜的狀態機。
+`piece_tiers.py`（Phase 2）產出的 `piece_tiers.csv` 本身已經是全體曲子
+依難度排序好的表。
+
+2026-12-29：解鎖機制改成「整層一起解鎖、過關比例達門檻才晉級」
+----
+舊做法：單一索引 `unlocked_up_to_index`，一次只解鎖一首，必須先過關目前
+最前緣的那一首，下一首才會解鎖——推論下來，任何時刻「已解鎖但還沒過關」
+的曲子最多只有 1 首（因為能推進到第 i 格，代表第 i-1 格以前的全部都已經
+過關）。這個設計本身沒問題，但跟「依弱點選曲」（4-3）疊在一起時出現落差：
+`weakness_selection.candidate_pool()` 設計成要從「好幾個候選曲子裡」依弱點
+挑一首最適合的，但舊解鎖機制下候選池同層永遠只有 0～1 首，等於沒有真的
+「選」的空間——推薦的東西幾乎永遠等於本來就該練的下一首。
+
+2026-12-29 使用者決定：改成同一難度層一次整層解鎖，這層過關比例達到
+`UNLOCK_TIER_PASS_THRESHOLD`（80%）才晉級到下一層。好處：同層內哪一首先
+練、先過關都可以自由選，`candidate_pool()` 才會真的有多首候選可以依弱點
+挑選。進度狀態因此從「解鎖到第幾首」簡化成「解鎖到第幾層」
+（`unlocked_up_to_tier`），曲子本身的過關狀態仍然只看 `passed_piece_ids`
+有沒有這個 piece_id，跟哪一首「排序上」在前面無關。
+
+⚠️ 破壞性變更：舊的 `learning_progress.json`（若有）用的是
+`unlocked_up_to_index` 這個欄位，這次沒有寫自動轉換——跟 2026-12-09 改用
+Henle 分級時同樣的處理方式（當時的結論是「測試用的進度檔案可以直接刪掉
+重來」），因為目前沒有累積任何真實學生資料，而且新舊兩種欄位代表的意義
+完全不同（排序位置 vs 難度層），強行轉換容易換算錯誤、不如誠實地讓舊檔案
+重新從頭開始。
 
 練習紀錄（2026-12-09，碩論範圍第 6 點）
 ----
@@ -41,8 +64,11 @@ STATUS_UNLOCKED = f'<span style="{_PILL}background:#DDF4EC;color:#1F8566;">🔓 
 STATUS_LOCKED = f'<span style="{_PILL}background:#EDEFF3;color:#6B6080;">🔒 鎖定</span>'
 
 
+UNLOCK_TIER_PASS_THRESHOLD = 0.8  # 這層過關比例達到 80% 才解鎖下一層（2026-12-29，使用者決定）
+
+
 def _default_state() -> dict:
-    return {"unlocked_up_to_index": 0, "passed_piece_ids": [], "attempts": []}
+    return {"unlocked_up_to_tier": 0, "passed_piece_ids": [], "attempts": []}
 
 
 def load_progress(path: str = PROGRESS_FILE) -> dict:
@@ -77,47 +103,74 @@ def piece_status(tiers_df: pd.DataFrame, state: dict) -> pd.Series:
     """回傳跟 `tiers_df`（依任意順序排列都可以）同樣長度、同樣索引對齊的
     狀態字串 Series，方便直接 `tiers_df["狀態"] = piece_status(tiers_df, state)`。
     """
-    sorted_df = _sorted_tiers(tiers_df)
-    rank_by_piece_id = {int(pid): i for i, pid in enumerate(sorted_df["piece_id"])}
     passed = set(state.get("passed_piece_ids", []))
-    unlocked_up_to = state.get("unlocked_up_to_index", 0)
+    frontier_tier = state.get("unlocked_up_to_tier", 0)
 
-    def status_for(piece_id: int) -> str:
-        if piece_id in passed:
+    def status_for(row) -> str:
+        if int(row["piece_id"]) in passed:
             return STATUS_PASSED
-        rank = rank_by_piece_id.get(piece_id)
-        if rank is not None and rank <= unlocked_up_to:
+        if int(row["tier_index"]) <= frontier_tier:
             return STATUS_UNLOCKED
         return STATUS_LOCKED
 
-    return tiers_df["piece_id"].apply(status_for)
+    return tiers_df.apply(status_for, axis=1)
 
 
 def is_unlocked(piece_id: int, tiers_df: pd.DataFrame, state: dict) -> bool:
-    sorted_df = _sorted_tiers(tiers_df)
-    matches = sorted_df.index[sorted_df["piece_id"] == piece_id]
-    if len(matches) == 0:
+    match = tiers_df[tiers_df["piece_id"] == piece_id]
+    if match.empty:
         return False
-    return matches[0] <= state.get("unlocked_up_to_index", 0)
+    return int(match.iloc[0]["tier_index"]) <= state.get("unlocked_up_to_tier", 0)
+
+
+def tier_progress(tiers_df: pd.DataFrame, state: dict) -> dict:
+    """目前最前緣難度層的過關進度，給 UI／`mark_passed()` 共用：
+    `{"tier_index", "tier_label", "n_passed", "n_total", "threshold", "is_max_tier"}`。
+    """
+    frontier_tier = state.get("unlocked_up_to_tier", 0)
+    passed = set(state.get("passed_piece_ids", []))
+    tier_rows = tiers_df[tiers_df["tier_index"] == frontier_tier]
+    n_total = len(tier_rows)
+    n_passed = int(tier_rows["piece_id"].astype(int).isin(passed).sum())
+    label = tier_rows["tier_label"].iloc[0] if n_total else "?"
+    max_tier = int(tiers_df["tier_index"].max())
+    return {
+        "tier_index": frontier_tier, "tier_label": label,
+        "n_passed": n_passed, "n_total": n_total,
+        "threshold": UNLOCK_TIER_PASS_THRESHOLD, "is_max_tier": frontier_tier >= max_tier,
+    }
 
 
 def mark_passed(piece_id: int, tiers_df: pd.DataFrame, state: dict) -> dict:
     """回傳更新後的新 state（不就地修改傳入的 dict，呼叫端自己決定要不要
-    存檔），過關的曲子加進 `passed_piece_ids`；如果這首剛好是目前的解鎖
-    前緣，往前推進一格解鎖下一首。
+    存檔），過關的曲子加進 `passed_piece_ids`；如果這首所在層的過關比例
+    達到 `UNLOCK_TIER_PASS_THRESHOLD`，晉級到下一層（用 while 迴圈，萬一
+    一次就跨好幾層——例如某層曲子數很少——也能一次晉到該在的層，不會卡在
+    中間；沒有達到門檻的話前緣原地不動，不會後退，呼應「不做硬性退級」的
+    既有決定）。
     """
     new_state = {
-        "unlocked_up_to_index": state.get("unlocked_up_to_index", 0),
+        "unlocked_up_to_tier": state.get("unlocked_up_to_tier", 0),
         "passed_piece_ids": list(state.get("passed_piece_ids", [])),
         "attempts": list(state.get("attempts", [])),  # 練習紀錄要原樣保留，不能因為過關就被洗掉
     }
     if piece_id not in new_state["passed_piece_ids"]:
         new_state["passed_piece_ids"].append(piece_id)
 
-    sorted_df = _sorted_tiers(tiers_df)
-    matches = sorted_df.index[sorted_df["piece_id"] == piece_id]
-    if len(matches) and matches[0] == new_state["unlocked_up_to_index"]:
-        new_state["unlocked_up_to_index"] = min(matches[0] + 1, len(sorted_df) - 1)
+    passed_set = set(new_state["passed_piece_ids"])
+    max_tier = int(tiers_df["tier_index"].max())
+    frontier = new_state["unlocked_up_to_tier"]
+    while frontier < max_tier:
+        tier_piece_ids = tiers_df.loc[tiers_df["tier_index"] == frontier, "piece_id"].astype(int)
+        n_total = len(tier_piece_ids)
+        if n_total == 0:
+            break
+        n_passed = tier_piece_ids.isin(passed_set).sum()
+        if n_passed / n_total >= UNLOCK_TIER_PASS_THRESHOLD:
+            frontier += 1
+        else:
+            break
+    new_state["unlocked_up_to_tier"] = frontier
     return new_state
 
 
@@ -170,15 +223,22 @@ def attempts_for_piece(state: dict, piece_id: int) -> list[dict]:
 def progress_summary(tiers_df: pd.DataFrame, state: dict) -> str:
     total = len(tiers_df)
     n_passed = len(state.get("passed_piece_ids", []))
-    sorted_df = _sorted_tiers(tiers_df)
-    frontier_idx = min(state.get("unlocked_up_to_index", 0), len(sorted_df) - 1)
-    frontier_tier = sorted_df.iloc[frontier_idx]["tier_label"]
-    return f"已過關 {n_passed}/{total} 首，目前在「{frontier_tier}」難度層"
+    tp = tier_progress(tiers_df, state)
+    tier_note = ("（已經是最高層）" if tp["is_max_tier"]
+                 else f"（這層過關 {tp['n_passed']}/{tp['n_total']}，達 {tp['threshold']:.0%} 解鎖下一層）")
+    return f"已過關 {n_passed}/{total} 首，目前在「{tp['tier_label']}」難度層 {tier_note}"
 
 
 if __name__ == "__main__":
-    # 簡單的自我檢查：初始狀態、過關後推進、存檔/讀檔往返。
+    # 簡單的自我檢查：初始狀態、整層解鎖、過關比例達門檻晉級、存檔/讀檔往返。
+    import math
+    import sys
     import tempfile
+
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
     from piece_difficulty import list_pig_pieces  # noqa: F401  (僅供人工確認有這個相依，不在此用到)
 
@@ -186,15 +246,18 @@ if __name__ == "__main__":
     state = _default_state()
     print("初始：", progress_summary(tiers_df, state))
 
-    sorted_df = _sorted_tiers(tiers_df)
-    first_piece_id = int(sorted_df.iloc[0]["piece_id"])
-    print(f"第一首 piece_id={first_piece_id} 解鎖了嗎：", is_unlocked(first_piece_id, tiers_df, state))
-    second_piece_id = int(sorted_df.iloc[1]["piece_id"])
-    print(f"第二首 piece_id={second_piece_id} 解鎖了嗎（應該還沒）：", is_unlocked(second_piece_id, tiers_df, state))
+    tier0_ids = tiers_df.loc[tiers_df["tier_index"] == 0, "piece_id"].astype(int).tolist()
+    tier1_ids = tiers_df.loc[tiers_df["tier_index"] == 1, "piece_id"].astype(int).tolist()
+    first_piece_id, second_piece_id = tier0_ids[0], tier0_ids[1]
+    tier1_piece_id = tier1_ids[0]
+
+    print(f"初級第 2 首 piece_id={second_piece_id} 一開始就解鎖了嗎（應該要，整層一起解鎖）：",
+          is_unlocked(second_piece_id, tiers_df, state))
+    print(f"中級第 1 首 piece_id={tier1_piece_id} 一開始解鎖了嗎（應該還沒）：",
+          is_unlocked(tier1_piece_id, tiers_df, state))
 
     state = mark_passed(first_piece_id, tiers_df, state)
-    print("過第一首後：", progress_summary(tiers_df, state))
-    print(f"第二首現在解鎖了嗎（應該要）：", is_unlocked(second_piece_id, tiers_df, state))
+    print("只過第一首後，前緣層還是初級嗎（應該是，還沒到 80%）：", state["unlocked_up_to_tier"] == 0)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = os.path.join(tmpdir, "progress.json")
@@ -209,9 +272,18 @@ if __name__ == "__main__":
         "emotion": {"consistency": {"score_0_100": None}, "arousal_following": {"score_0_100": 55.0}},
     }
     state = record_attempt(state, attempt_record(fake_result))
-    state = mark_passed(second_piece_id, tiers_df, state)
     print("過關後練習紀錄還在：", len(state["attempts"]) == 1)
     print("這首的紀錄：", attempts_for_piece(state, first_piece_id))
+
+    # 把初級剩下的曲子過到門檻（80%），確認會晉級到中級、中級曲子才解鎖。
+    n_needed = math.ceil(UNLOCK_TIER_PASS_THRESHOLD * len(tier0_ids))
+    for pid in tier0_ids[:n_needed]:
+        state = mark_passed(pid, tiers_df, state)
+    print(f"過關 {n_needed}/{len(tier0_ids)}（達 {UNLOCK_TIER_PASS_THRESHOLD:.0%}）後晉級到中級了嗎（應該要）：",
+          state["unlocked_up_to_tier"] == 1)
+    print(f"中級第 1 首現在解鎖了嗎（應該要）：", is_unlocked(tier1_piece_id, tiers_df, state))
+    print("晉級後摘要：", progress_summary(tiers_df, state))
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = os.path.join(tmpdir, "progress.json")
         save_progress(state, tmp_path)
@@ -221,4 +293,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = os.path.join(tmpdir, "progress.json")
         save_progress(old_format, tmp_path)
-        print("舊格式檔案讀進來會補上空的 attempts：", load_progress(tmp_path)["attempts"] == [])
+        reloaded_old = load_progress(tmp_path)
+        print("舊格式檔案讀進來會補上空的 attempts：", reloaded_old["attempts"] == [])
+        print("舊格式的 unlocked_up_to_index 不會被誤用，重新從第 0 層開始：",
+              reloaded_old["unlocked_up_to_tier"] == 0)

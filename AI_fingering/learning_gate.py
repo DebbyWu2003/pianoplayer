@@ -165,8 +165,15 @@ def score_against_reference(detail_df: pd.DataFrame, reference: dict, min_confid
 
 def recommend_next_piece(tiers_df: pd.DataFrame, piece_id: int) -> dict | None:
     """`piece_tiers.csv` 本身已經是全體依難度排序好的表——過這一首，直接
-    往下一列找即可；如果這首是某層的最後一首，下一列自然就是下一層的
+    往下一列找即可；如果這首是某層的最後一層，下一列自然就是下一層的
     第一首，不用額外寫「跨層」的特殊邏輯。
+
+    ⚠️ 2026-12-29 起：這純粹是「排序表裡的下一首」，跟
+    `learning_progress.py` 的整層解鎖機制無關、不吃 `state`——不代表這首
+    曲子真的已經解鎖（要那一層過關比例達門檻才會整層解鎖）。`learning_app.py`
+    不再用這個欄位顯示「解鎖了什麼」，改成直接比較解鎖前後的難度層
+    （見 `describe_tier_unlock()`）；這支函式保留給沒有連 `state` 的獨立
+    用法（例如這支檔案自己的 CLI）當一般性的「下一首在哪」資訊。
     """
     from learning_progress import sorted_tiers  # 跟解鎖進度用同一套順序
 
@@ -318,7 +325,8 @@ def main() -> None:
         print(f"曲目：[{result['piece_id']}] {result['composer']} - {result['title']}（{result['tier_label']}）")
     if result["next_piece"]:
         np_ = result["next_piece"]
-        print(f"\n🎉 解鎖下一首：[{np_['piece_id']}] {np_['composer']} - {np_['title']}（{np_['tier_label']}）")
+        print(f"\n👉 排序表上的下一首：[{np_['piece_id']}] {np_['composer']} - {np_['title']}（{np_['tier_label']}）"
+              "（這裡沒有接進度檔，不代表這首已經解鎖）")
     elif result["passed"]:
         print("\n🎉 已經是清單裡最後一首了，恭喜練完全部曲目！")
 

@@ -32,11 +32,18 @@
   明顯偏低（平均 40 分），其餘兩維度正常（平均 78 分），兩者都加常態雜訊
   （低雜訊 sd=6、高雜訊 sd=18 兩組，模擬「弱點明顯」vs「弱點不穩定、常被
   雜訊蓋過」兩種情境）。
-- 進度狀態（`unlocked_up_to_index`／`passed_piece_ids`）在**全部曲目範圍**
+- 進度狀態（`unlocked_up_to_tier`／`passed_piece_ids`）在**全部曲目範圍**
   隨機取樣（2026-12-23 混合曲庫擴充到 CIPI henle_max=9、三個 tier 都有候選
   曲目之後，不用再像舊版那樣限制在 tier 0 範圍——候選池本來就大多非空了）；
   候選池還是偶爾會空（例如某個 tier 的 CIPI 剛好都被標成已過關），一樣算
   進統計裡，另外用全範圍進度掃描單獨量化空缺率。
+  2026-12-29 補充：解鎖機制從「單一索引、一次解鎖一首」改成「整層一起
+  解鎖、過關比例達門檻才晉級」之後，這裡隨機取樣「已解鎖範圍內任意子集
+  已過關」的模擬狀態，第一次變成**真的對應真實系統可能出現的狀態**——
+  舊機制下只有「已解鎖的曲子裡，剛好 0～1 首沒過關」是真實系統會出現的
+  狀態，這份模擬當時刻意取樣任意子集，是為了量化「如果候選池有得選，
+  弱點導向選得好不好」這個演算法邏輯本身的問題，不代表那個狀態在舊機制
+  下真的會發生——這次解鎖機制改了，不用再特別強調這個落差。
 - 對每筆模擬，分別跑「弱點導向」「只看難度（candidate_pool 裡挑最簡單的）」
   「隨機」三種選曲策略，算選出來的曲子在候選池裡對應弱點特徵的百分位數
   （1.0＝候選池裡最貼近這個弱點的曲子，0.5＝隨機挑選的期望值）。
@@ -91,19 +98,22 @@ def make_synthetic_attempts(weak_dim: str, rng: np.random.Generator, noise_sd: f
 
 def make_synthetic_state(tiers_df: pd.DataFrame, weak_dim: str, rng: np.random.Generator,
                           noise_sd: float) -> dict:
-    """隨機取一個進度位置（解鎖到第幾首）＋隨機已過關子集，搭配模擬的練習
+    """隨機取一個進度位置（解鎖到第幾層）＋隨機已過關子集，搭配模擬的練習
     紀錄，組成一份完整的假 `state`。2026-12-23 擴充 CIPI 到 henle_max=9
     之後，三個 tier 都有 CIPI 候選曲目了，不再需要像舊版那樣把取樣範圍
-    限制在 tier 0 才能保證候選池大多非空——直接在全部曲目範圍內取樣。"""
-    sorted_df = sorted_tiers(tiers_df)
-    frontier_idx = int(rng.integers(0, len(sorted_df)))
+    限制在 tier 0 才能保證候選池大多非空——直接在全部曲目範圍內取樣。
+    2026-12-29：解鎖機制改成整層一起解鎖之後，「已解鎖範圍內任意子集已
+    過關」本身就是真實系統會出現的狀態（同層內哪一首先過關不受限制），
+    不再只是為了測試演算法邏輯而刻意構造的假設狀態。"""
+    max_tier = int(tiers_df["tier_index"].max())
+    frontier_tier = int(rng.integers(0, max_tier + 1))
 
-    eligible_ids = sorted_df.iloc[: frontier_idx + 1]["piece_id"].tolist()
+    eligible_ids = tiers_df.loc[tiers_df["tier_index"] <= frontier_tier, "piece_id"].tolist()
     n_passed = int(rng.integers(0, len(eligible_ids) + 1))
     passed_piece_ids = rng.choice(eligible_ids, size=n_passed, replace=False).tolist() if n_passed else []
 
     return {
-        "unlocked_up_to_index": frontier_idx,
+        "unlocked_up_to_tier": frontier_tier,
         "passed_piece_ids": [int(pid) for pid in passed_piece_ids],
         "attempts": make_synthetic_attempts(weak_dim, rng, noise_sd),
     }
@@ -180,21 +190,20 @@ def run_frontier_emptiness_sweep(tiers_df: pd.DataFrame, rng: np.random.Generato
     """跟選曲策略無關，單純掃過「隨機進度位置＋隨機已過關子集」，量化
     候選池是空的比例——把 `weakness_selection_report_2026-12-15.md` 已經
     質化記錄的已知限制，換成一個可以引用的數字。"""
-    sorted_df = sorted_tiers(tiers_df)
-    n_pieces = len(sorted_df)
+    max_tier = int(tiers_df["tier_index"].max())
     rows = []
     for _ in range(n_trials):
-        frontier_idx = int(rng.integers(0, n_pieces))
-        eligible_ids = sorted_df.iloc[: frontier_idx + 1]["piece_id"].tolist()
+        frontier_tier = int(rng.integers(0, max_tier + 1))
+        eligible_ids = tiers_df.loc[tiers_df["tier_index"] <= frontier_tier, "piece_id"].tolist()
         n_passed = int(rng.integers(0, len(eligible_ids) + 1))
         passed_piece_ids = rng.choice(eligible_ids, size=n_passed, replace=False).tolist() if n_passed else []
         state = {
-            "unlocked_up_to_index": frontier_idx,
+            "unlocked_up_to_tier": frontier_tier,
             "passed_piece_ids": [int(pid) for pid in passed_piece_ids],
             "attempts": [],
         }
         pool = candidate_pool(tiers_df, state)
-        rows.append({"frontier_idx": frontier_idx, "pool_empty": pool.empty, "pool_size": len(pool)})
+        rows.append({"frontier_tier": frontier_tier, "pool_empty": pool.empty, "pool_size": len(pool)})
     return pd.DataFrame(rows)
 
 

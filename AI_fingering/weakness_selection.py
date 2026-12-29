@@ -28,19 +28,30 @@
    曲目的難度等級估計）的同級或高一級」「候選曲目以混合曲庫中具難度分級的
    CIPI 完整曲目為主，PIG 片段不作為推薦對象」——沿用這個既有決定，不是
    這次新訂的。另外加了一條：**只從已經解鎖的曲子裡選**（呼應下一段「不影響
-   現有功能」的要求，不會讓推薦曝露還沒解鎖的內容）。這代表在目前嚴格依序
-   解鎖的機制下，「高一級」實務上幾乎都是空的（線性解鎖還沒推進到下一層時，
-   下一層的曲子本來就還沒解鎖）——這份推薦大多數時候是在「同一層、已解鎖、
-   還沒過關」的曲子裡挑，是已知限制，不是沒做到位。
+   現有功能」的要求，不會讓推薦曝露還沒解鎖的內容）。
+
+   ⚠️ 2026-12-15～2026-12-29 之間的已知限制、2026-12-29 已經修正一半：當時
+   `learning_progress.py` 是嚴格依序、一次只解鎖一首的單一索引機制，推論
+   下來「已解鎖但還沒過關」的曲子任何時刻最多只有 1 首（能推進到第 i 格，
+   代表第 i-1 格以前全部都已經過關）——也就是說候選池「同層」實際上也幾乎
+   永遠只有 0～1 首可選，不只「高一級」那半空，整個候選池多半沒有真正的
+   「選擇」可言。2026-12-29 把解鎖機制改成「整層一起解鎖」（見
+   `learning_progress.tier_progress()`／`UNLOCK_TIER_PASS_THRESHOLD`）之後，
+   「同層」這半才真的有意義——同一層全部曲子一開始就解鎖，候選池會是
+   「這層已解鎖、還沒過關」的所有曲子，弱點導向選曲才有實際選擇空間。
+   「高一級」那半維持原狀，**仍然恆空**：候選曲子的 tier 必須同時滿足
+   `is_unlocked()`（tier_index ≤ 目前前緣層），下一層定義上還沒解鎖，這是
+   刻意的設計（不曝露還沒解鎖的內容），不是漏做。
 
 跟既有解鎖機制的關係（刻意設計成「加法」，不是「替換」）
 ----
-`learning_progress.py` 的 `unlocked_up_to_index`／`is_unlocked()`／
-`mark_passed()` 完全不動——使用者明確要求「真的接進去，但不要影響現有功能」。
-這支模組只多提供一個「建議練習哪一首」的推薦結果，純粹是 UI 上的額外提示
-（`learning_app.py` 加一段「💡 建議練習」），候選範圍本身就限定在「已經解鎖」
-的曲子裡（`is_unlocked()` 過濾），不會讓使用者看到還沒解鎖的曲子、也不會讓
-任何曲子因為被推薦就提早解鎖。既有的線性解鎖、過關判定、測驗流程一行都沒改。
+`learning_progress.py` 的 `unlocked_up_to_tier`／`is_unlocked()`／
+`mark_passed()` 本身的行為這次（2026-12-29）改了（見上一點），但這支模組
+跟它的介面沒變——使用者明確要求「真的接進去，但不要影響既有的過關判定／
+測驗流程」。這支模組只多提供一個「建議練習哪一首」的推薦結果，純粹是 UI
+上的額外提示（`learning_app.py` 加一段「💡 建議練習」），候選範圍本身就限定
+在「已經解鎖」的曲子裡（`is_unlocked()` 過濾），不會讓使用者看到還沒解鎖的
+曲子、也不會讓任何曲子因為被推薦就提早解鎖。過關判定、測驗流程一行都沒改。
 
 用法
 ----
@@ -90,10 +101,9 @@ def weakest_dimension(state: dict, min_samples: int = MIN_SAMPLES_PER_DIMENSION)
 
 def candidate_pool(tiers_df: pd.DataFrame, state: dict) -> pd.DataFrame:
     """候選曲目：已經解鎖、還沒過關、CIPI 完整曲目、難度層＝目前前緣所在層
-    或高一層（計畫書 4-3「同級或高一級」）。"""
+    或高一層（計畫書 4-3「同級或高一級」；高一層目前恆空，見檔頭說明）。"""
     sorted_df = sorted_tiers(tiers_df)
-    frontier_idx = min(state.get("unlocked_up_to_index", 0), len(sorted_df) - 1)
-    frontier_tier = sorted_df.iloc[frontier_idx]["tier_index"]
+    frontier_tier = state.get("unlocked_up_to_tier", 0)
     passed = set(state.get("passed_piece_ids", []))
 
     pool = sorted_df[
@@ -105,10 +115,29 @@ def candidate_pool(tiers_df: pd.DataFrame, state: dict) -> pd.DataFrame:
     return pool[unlocked_mask]
 
 
+def tier_has_unpassed_non_candidate_pieces(tiers_df: pd.DataFrame, state: dict) -> bool:
+    """目前前緣層裡，是不是還有「不算候選池推薦對象、但還沒過關」的曲子
+    （目前唯一的情況是 PIG：候選池只從 CIPI 挑，但晉級門檻
+    `learning_progress.mark_passed()` 是算整層、不分來源）。2026-12-29 新增：
+    候選池空的時候，呼叫端（`learning_app.describe_weakness_recommendation()`）
+    要用這個區分「這層可推薦的曲子都過關了，還有其他曲子要練才能補滿門檻」
+    跟「單純還沒解鎖夠多/弱點不夠明顯」兩種情況，文案不該混為一談——但用詞
+    不能提到 PIG/CIPI 這種學生端看不到的內部資料集名稱，只能講「推薦範圍」。
+    """
+    frontier_tier = state.get("unlocked_up_to_tier", 0)
+    passed = set(state.get("passed_piece_ids", []))
+    tier_rows = tiers_df[(tiers_df["tier_index"] == frontier_tier) & (tiers_df["source"] != "CIPI")]
+    if tier_rows.empty:
+        return False
+    return bool((~tier_rows["piece_id"].astype(int).isin(passed)).any())
+
+
 def recommend_by_weakness(tiers_df: pd.DataFrame, state: dict) -> dict | None:
-    """回傳 {"piece_id", "composer", "title", "dimension", "dimension_label", "reason"}，
+    """回傳 {"piece_id", "composer", "title", "tier_label", "dimension", "dimension_label", "reason"}，
     候選池是空的、或弱點樣本不足時回傳 None（呼叫端自行決定顯示什麼訊息，
-    這支函式不負責文案）。"""
+    這支函式不負責文案）。2026-12-29 新增 `tier_label`：學習系統的選曲清單
+    拆成三個難度層分頁之後，呼叫端要知道推薦的這首在哪一層，才能告訴使用者
+    該去點哪個分頁。"""
     pool = candidate_pool(tiers_df, state)
     if pool.empty:
         return None
@@ -129,5 +158,6 @@ def recommend_by_weakness(tiers_df: pd.DataFrame, state: dict) -> dict | None:
 
     return {
         "piece_id": int(row["piece_id"]), "composer": row["composer"], "title": row["title"],
+        "tier_label": row["tier_label"],
         "dimension": dim, "dimension_label": _DIMENSION_LABEL_ZH[dim], "reason": reason,
     }
